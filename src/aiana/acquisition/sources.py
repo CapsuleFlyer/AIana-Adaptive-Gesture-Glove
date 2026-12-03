@@ -147,3 +147,78 @@ class FakeSource:
                         time.sleep(dt)
             if not self.loop:
                 return
+
+
+class PuppetSource:
+    """Controllable MADE-UP glove for software tests, never evidence of accuracy.
+
+    set_gesture changes the target immediately; it does not model real transitions.
+    A stable name hash gives arbitrary names the same invented shape across users.
+    """
+
+    def __init__(self, rate_hz=50, user_seed=0, realtime=True):
+        import threading
+
+        if rate_hz <= 0:
+            raise ValueError("rate_hz must be positive")
+        self.rate_hz, self.realtime = rate_hz, realtime
+        self.rng = np.random.default_rng(user_seed)
+        self.adc_open = self.rng.uniform(900, 1500, 5)
+        self.adc_bent = self.adc_open + self.rng.uniform(1200, 1800, 5)
+        self.offset = self.rng.normal(0, 0.008, 5)
+        self.speed = self.rng.uniform(0.9, 1.1)
+        self._lock = threading.Lock()
+        self._seq = 0
+        self.set_gesture("idle")
+
+    def set_gesture(self, name):
+        import hashlib
+
+        # Python's hash() changes between processes; SHA256 makes names repeatable.
+        if name == "open":
+            target, motion = np.zeros(5), "still"
+        elif name == "idle":
+            target, motion = np.full(5, 0.08), "still"
+        elif name.replace("-", "_") in FAKE_GESTURES:
+            target, motion = FAKE_GESTURES[name.replace("-", "_")]
+        else:
+            seed = int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "little")
+            rng = np.random.default_rng(seed)
+            target = rng.uniform(0.1, 0.9, 5)
+            motion = rng.choice(["still", "wave", "swipe"])
+        with self._lock:
+            self.current_label = name
+            self._target = np.asarray(target)
+            self._motion = motion
+            self._step = 0
+
+    def read_samples(self):
+        while True:
+            with self._lock:
+                tt = self._step / self.rate_hz * self.speed
+                # Endpoints are exact apart from small ADC noise, for calibration.
+                target = self._target.copy()
+                if self.current_label not in ("open", "fist"):
+                    target = np.clip(target + self.offset, 0, 1)
+                flex = self.adc_open + target * (self.adc_bent - self.adc_open)
+                flex += self.rng.normal(0, 3, 5)
+                acc = np.array([0., 0., 8192.])
+                gyr = np.zeros(3)
+                if self._motion == "wave":
+                    gyr[2] = 2500 * np.sin(2 * np.pi * tt)
+                    acc[1] = 600 * np.sin(2 * np.pi * tt)
+                elif self._motion == "swipe":
+                    acc[0] = 1200 * np.sin(np.pi * tt)
+                    gyr[1] = 1800 * np.sin(np.pi * tt)
+                # Small drift even during idle; these values are entirely invented.
+                acc += self.rng.normal(0, 25, 3)
+                gyr += self.rng.normal(0, 20, 3)
+                values = np.rint(np.concatenate((np.clip(flex, 0, 4095),
+                                                np.clip(acc, -32768, 32767),
+                                                np.clip(gyr, -32768, 32767)))).astype(np.float32)
+                sample = Sample(self._seq, round(self._seq * 1000 / self.rate_hz), values)
+                self._seq += 1
+                self._step += 1
+            yield sample
+            if self.realtime:
+                time.sleep(1 / self.rate_hz)
