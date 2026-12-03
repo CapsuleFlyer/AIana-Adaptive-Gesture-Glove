@@ -1,15 +1,37 @@
-# src/aiana/models
+# Models
 
-**This is where the machine learning models will go.**
+`api.py` defines the frozen `Recognizer` interface and `EnrollResult`. `Normalizer`
+fits each user's open/fist flex ranges; IMU uses fixed full-scale scaling.
+`StubRecognizer` remains available for old tests and returns fake classifications.
 
-**Owner:** `____`  **Status:** not started
+The terminal app uses `PrototypeRecognizer`, exported by this package:
 
-## What goes here
-- `baselines`: kNN, SVM, Random Forest on summary features. These are the numbers the neural net has to beat.
-- `cnn1d`: a 1D convolutional network on the raw time series. It also produces an embedding (a compact fingerprint of a gesture) that the few-shot step uses.
-- `fewshot`: prototype matching. Average the embeddings of a user's 3-5 examples into a prototype per gesture, then match new recordings to the nearest prototype. Adding a gesture needs no full retraining.
-- Confidence score for each prediction (so low-confidence gestures trigger nothing)
+```python
+model = PrototypeRecognizer()  # threshold=0.8, method="prototype", k=3
+result = model.enroll("hello", normalized_windows)
+gesture, confidence = model.predict(normalized_window)
+explanation = model.explain(normalized_window)
+model.save("recognizer.pkl")
+model = PrototypeRecognizer.load("recognizer.pkl")
+```
 
-## Write down for the report
-- Why each algorithm suits our use case (generic "AI is useful" statements are not accepted)
-- Input, output, and how the output drives the real-world action
+`features.window_features` takes a `(64, C)` normalized window. Eight segment means
+retain temporal shape; a standard deviation per channel measures motion. Flex
+features have weight 1.0, IMU features 0.6. Output is a float32 vector of length `9*C`.
+
+The prototype is the mean of a class's stored feature vectors. Its radius is their
+mean Euclidean distance to that centre. Re-enrollment appends examples. `method="knn"`
+uses the mean distance to the closest three examples **within each class**, or all
+examples if fewer than three exist.
+
+Confidence is softmax of negative class distances. The default temperature is the
+median class radius, floored at 0.02. This confidence compares known classes; it is
+not a calibrated probability of correctness. Predictions are rejected if the winner
+is `idle`, its distance exceeds `max(3*radius, 0.35)`, or confidence is below 0.8.
+`explain()` returns a dict with `best_gesture`, `distance`, `confidence`, and `reason`:
+`accepted`, `idle`, `unfamiliar`, `low_confidence`, or `no_gestures`.
+
+Enrollment calls the conflict checker before storing new examples. Warnings never
+refuse enrollment; the app asks whether to keep the candidate. Thresholds are
+starting guesses that need real recordings. There is no neural network or learned
+embedding. Load pickle profiles only when they are your own trusted files.

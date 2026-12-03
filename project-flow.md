@@ -13,7 +13,7 @@ Rules:
 ## 2. Interfaces (freeze v1 by Nov 13, change only through a PR + message to the group)
 
 ### 2.1 Serial line from the ESP32 (USB serial, 115200 baud, 50 Hz)
-Board: ESP32 WROOM-32, 38-pin dev board with CP2102 USB-serial and USB Type-C (classic ESP32, so Bluetooth Classic serial is available). Suggested pins: flex on ADC1 GPIO 32, 33, 34, 35, 36; MPU6050 on I2C GPIO 21 (SDA) / 22 (SCL). Install the CP210x driver on the demo laptop and use a USB **data** cable.
+Board: ESP32 WROOM-32, 38-pin dev board with CP2102 USB-serial and USB Type-C (classic ESP32, so Bluetooth Classic serial is available). Suggested pins: flex on ADC1 GPIO 32, 33, 34, 35, 36; MPU6050 on I2C GPIO 25 (SDA) / 26 (SCL). Install the CP210x driver on the demo laptop and use a USB **data** cable.
 ```
 # boot banner (once):  #AIANA,fw=1,rate_hz=50,adc_bits=12,acc_fs=4g,gyr_fs=500dps
 # sample (one per line): S,<seq>,<t_ms>,<f1>,<f2>,<f3>,<f4>,<f5>,<ax>,<ay>,<az>,<gx>,<gy>,<gz>
