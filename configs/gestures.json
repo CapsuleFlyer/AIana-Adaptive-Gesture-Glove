@@ -8,10 +8,10 @@
     { "name": "no",           "type": "speak",  "phrase": "No." },
     { "name": "repeat",       "type": "speak",  "phrase": "Could you please repeat that?" },
     { "name": "thanks",       "type": "speak",  "phrase": "Thank you." },
-    { "name": "scroll_down",  "type": "laptop", "action": "scroll_down",  "needs_confirm": false },
-    { "name": "scroll_up",    "type": "laptop", "action": "scroll_up",    "needs_confirm": false },
-    { "name": "next_tab",     "type": "laptop", "action": "ctrl+tab",     "needs_confirm": false },
-    { "name": "prev_tab",     "type": "laptop", "action": "ctrl+shift+tab", "needs_confirm": false },
-    { "name": "close_window", "type": "laptop", "action": "alt+f4",       "needs_confirm": true }
+    { "name": "scroll-down",  "type": "laptop", "action": "scroll_down",  "needs_confirm": false },
+    { "name": "scroll-up",    "type": "laptop", "action": "scroll_up",    "needs_confirm": false },
+    { "name": "next-tab",     "type": "laptop", "action": "ctrl+tab",     "needs_confirm": false },
+    { "name": "prev-tab",     "type": "laptop", "action": "ctrl+shift+tab", "needs_confirm": false },
+    { "name": "close-window", "type": "laptop", "action": "alt+f4",       "needs_confirm": true }
   ]
 }

@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from aiana.acquisition import count_drops, read_samples  # noqa: E402
+from aiana.acquisition.reader import count_drops, read_samples  # noqa: E402
 from build_manifest import build_manifest  # noqa: E402
 
 HEADER = "timestamp_ms,flex1,flex2,flex3,flex4,flex5,ax,ay,az,gx,gy,gz"

@@ -4,8 +4,8 @@ import numpy as np
 
 CFG = {"confirm_gesture": "confirm", "cancel_gesture": "cancel", "gestures": [
     {"name": "hello", "type": "speak", "phrase": "Hello"},
-    {"name": "scroll_down", "type": "laptop", "action": "scroll_down", "needs_confirm": False},
-    {"name": "close_window", "type": "laptop", "action": "alt+f4", "needs_confirm": True}]}
+    {"name": "scroll-down", "type": "laptop", "action": "scroll_down", "needs_confirm": False},
+    {"name": "close-window", "type": "laptop", "action": "alt+f4", "needs_confirm": True}]}
 
 
 def make():
@@ -16,13 +16,13 @@ def make():
 
 def test_speak_and_safe_laptop():
     d, log, t = make()
-    d.handle("hello"); t[0] += 2; d.handle("scroll_down")
+    d.handle("hello"); t[0] += 2; d.handle("scroll-down")
     assert log == [("say", "Hello"), ("do", "scroll_down")]
 
 
 def test_risky_needs_confirm():
     d, log, t = make()
-    d.handle("close_window")
+    d.handle("close-window")
     assert log == []
     t[0] += 1; d.handle("confirm")
     assert log == [("do", "alt+f4")]
@@ -35,9 +35,9 @@ def test_confirm_without_pending_does_nothing():
 
 def test_cancel_and_timeout_and_other_gesture():
     d, log, t = make()
-    d.handle("close_window"); t[0] += 1; d.handle("cancel"); t[0] += 2; d.handle("confirm")
-    d.handle("close_window"); t[0] += 6; d.handle("confirm")           # timed out
-    t[0] += 2; d.handle("close_window"); t[0] += 1; d.handle("hello"); t[0] += 1; d.handle("confirm")  # other gesture dropped it
+    d.handle("close-window"); t[0] += 1; d.handle("cancel"); t[0] += 2; d.handle("confirm")
+    d.handle("close-window"); t[0] += 6; d.handle("confirm")           # timed out
+    t[0] += 2; d.handle("close-window"); t[0] += 1; d.handle("hello"); t[0] += 1; d.handle("confirm")  # other gesture dropped it
     assert log == [("say", "Hello")]
 
 
