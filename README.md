@@ -22,11 +22,11 @@ People with limited speech or mobility (for example ALS, stroke, cerebral palsy,
 
 **Users:** non-speaking or limited-mobility users, and the people they talk to on video calls (family, doctors, interviewers).
 
-**Our solution:** a glove (5 flex sensors + MPU6050 IMU + ESP32) plus a laptop app. The user teaches the glove their own gestures from a few examples. Each gesture is mapped to either a spoken phrase (played into a video call through a virtual microphone) or a laptop action (scroll, switch tab, play/pause). A small ASL starter dictionary ships with it and can be extended.
+**Our solution:** a glove (5 flex sensors + MPU6050 IMU + ESP32) plus a laptop app. The user teaches the glove their own gestures from a few examples. Each gesture is mapped to either a spoken phrase (played into a video call through a virtual microphone) or a laptop action (scroll, switch tab, play/pause). The example action dictionary can be replaced by taught gestures; no validated ASL starter model ships yet.
 
 **Why ML is needed:** every user moves differently, so a fixed dictionary cannot cover them. A model that adapts from 3-5 examples per gesture is the core of the project.
 
-> Honesty note for the report: we test with healthy volunteers, including restricted-movement conditions. We make no clinical claims.
+> Honesty note for the report: volunteer and restricted-movement evaluation still needs real glove recordings. We make no clinical claims.
 
 ---
 
@@ -36,19 +36,19 @@ People with limited speech or mobility (for example ALS, stroke, cerebral palsy,
  GLOVE                         LAPTOP (Python)
  -----                         ---------------
  5 flex sensors  ┐
-                 ├─> ESP32 ──> serial/BLE ──> window (~2 s) ──> filter + normalize
+                 ├─> ESP32 ──> USB serial ──> window (~2 s) ──> resample + normalize
  MPU6050 IMU     ┘   (sample)                                   (per-user calibration)
                                                                       │
                                                                       ▼
-                                       classifier: baselines (kNN/SVM/RF) + 1D-CNN
+                                       8 segment means + channel std (weighted flex/IMU)
                                                                       │
-                                                  few-shot prototype matching (new gestures
+                                                  Euclidean prototype matching (new gestures
                                                   from 3-5 examples) + confidence threshold
                                                                       │
                           conflict checker (at enrollment: "too similar to 'yes'")
                                                                       │
                                                                       ▼
-                                              gesture -> action map (configs/gestures.json)
+                                              gesture -> personal action map (saved_models/<user>/)
                                                       │                        │
                                                       ▼                        ▼
                                          SPEAK: text-to-speech        LAPTOP ACTION: shortcut
@@ -58,19 +58,19 @@ People with limited speech or mobility (for example ALS, stroke, cerebral palsy,
 
 A proper diagram goes in `docs/architecture/`. Full plan: [`project-flow.md`](project-flow.md).
 
-### Core vs stretch
+### Implemented software and remaining checks
 
-| Core (must work for the demo) | Stretch (only if core is solid) |
+| Implemented | Still needs real equipment/data |
 |---|---|
-| Glove streams flex + IMU data | Pretraining on SignSpeak, then fine-tuning |
-| Data collection from 10+ volunteers | Urdu speech output |
-| kNN/SVM/RF baselines + 1D-CNN | LSTM comparison |
-| Few-shot personalization (1/3/5 examples) | Vibration/LED feedback on the glove |
-| Confidence threshold (no random speech) | Fingertip contact sensor for confusable gestures |
-| Speech into a video call (virtual mic) | TinyML on the ESP32 |
-| 5-8 laptop actions + confirm gesture | |
-| Conflict checker | |
-| Evaluation: accuracy vs shots, unseen users, latency | |
+| Raw serial, replay and controllable fake sources | Verify flex sensors and IMU streaming |
+| Calibration, recording conversion and terminal teaching | Collect real per-user gesture recordings |
+| Prototype/kNN recognition and conflict warnings | Choose thresholds and separable gestures |
+| kNN/SVM/RF/prototype evaluation and few-shot curves | Measure held-out-person and personalization performance |
+| Speech routing and confirmed laptop actions | Verify audio in a real call and real shortcuts |
+| Idle/distance/confidence rejection and debounce | Measure live latency and false activations |
+
+There is no neural network in this implementation. Fake data exercises the software;
+it does not establish accuracy, accessibility, or clinical suitability.
 
 ---
 
@@ -132,9 +132,9 @@ aiana-glove/
 │   └── external/           <- SignSpeak dataset (downloaded)
 ├── src/aiana/
 │   ├── acquisition/        <- read glove stream, cut into windows
-│   ├── preprocessing/      <- filtering, normalization, per-user calibration
-│   ├── models/             <- baselines, 1D-CNN, few-shot prototypes
-│   ├── training/           <- training + evaluation (leave-one-person-out)
+│   ├── preprocessing/      <- CSV conversion, resampling, per-user calibration
+│   ├── models/             <- weighted features and few-shot prototypes
+│   ├── training/           <- reserved; evaluation now lives in scripts/evaluate.py
 │   ├── conflict/           <- "this gesture is too similar" checker
 │   ├── actions/            <- text-to-speech, virtual mic, laptop actions
 │   └── app/                <- main loop + enrollment/training UI
@@ -180,22 +180,57 @@ Details and weekly targets: [`project-flow.md`](project-flow.md). Required deliv
 
 ## 8. Quick start
 
-New to the repo? [`docs/dev/windows-setup.md`](docs/dev/windows-setup.md) walks through setup, and [`CONTRIBUTING.md`](CONTRIBUTING.md) covers branches and pull requests. Wiring is in [`docs/wiring/pinout.md`](docs/wiring/pinout.md), and what we have tested on the hardware so far is in [`docs/wiring/bringup-log.md`](docs/wiring/bringup-log.md).
+Use Python 3.12 or newer. From the repository root on macOS:
 
 ```bash
-python scripts/dev.py doctor                # check your setup in one command
-python scripts/dev.py all                   # lint + tests, the same checks CI runs
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy pandas scipy scikit-learn matplotlib pyyaml pytest ruff pyserial pyttsx3 sounddevice pyautogui
+python scripts/dev.py all
+python scripts/make_fake_data.py --users 3 --reps 6
+python scripts/build_dataset.py --raw data/fake_raw --out data/processed/fake.npz
+PYTHONPATH=src python -m aiana.app.main --user user01 --source fake --speech print
+python scripts/evaluate.py --data data/processed/fake.npz --out results/fake
 ```
 
-The full app is not written yet. What works now:
+On Windows PowerShell, create the environment with `py -3.12 -m venv .venv`, activate
+with `.venv\Scripts\Activate.ps1`, and set `$env:PYTHONPATH="src"` before running
+`python -m aiana.app.main ...` without the Unix `PYTHONPATH=src` prefix. The packages
+above cover this implementation; PyTorch and Jupyter are not required.
+
+In the app: calibrate, teach `idle` first, teach phrases, then enter live mode. Fake
+mode performs requested poses automatically; live mode asks for a gesture sequence.
+All readings are made up. Print mode prints speech but still permits laptop actions;
+use phrase mappings for a software-only demo. Profiles go in `saved_models/<user>/`.
+See [app usage](src/aiana/app/README.md) for serial, replay and menu details.
+
+The generator defaults to five reps, but the command above uses six so 5-shot
+evaluation has an unused test clip per gesture. Evaluation outputs go to
+`results/fake` to keep them separate from committed SignSpeak results. Fake scores
+are **NOT glove results**. See [evaluation details](scripts/README.md) and the
+[testing log](docs/dev/testing-log.md).
+
+Speech testing:
 
 ```bash
-pip install -r requirements.txt
-python scripts/download_data.py             # one time: SignSpeak into data/external/
-python -m pytest tests                      # no glove needed
-# flash firmware/glove_esp32 to the ESP32 (see firmware/bringup_tests first), then:
-python scripts/reader.py                    # check rate and dropped samples
-python scripts/record.py --user user01 --gestures hello,yes,idle --reps 5
-python scripts/run_baselines.py --synthetic # baselines self-test
-python scripts/speech_test.py --list        # find the VB-CABLE device
+python scripts/speech_test.py --list
+python scripts/speech_test.py --mode print
+python scripts/speech_test.py --mode speakers
+python scripts/speech_test.py --mode mic
 ```
+
+Mic mode defaults to `BlackHole 2ch` on Mac (`brew install blackhole-2ch`) and
+`CABLE Input` on Windows (install VB-CABLE). In the call app, select BlackHole or
+CABLE Output as the microphone. `--device` overrides the mic playback device.
+Actual speech/call routing remains to be checked on the demo laptop.
+
+For real data, use `scripts/record.py` with the glove, then:
+
+```bash
+python scripts/build_dataset.py --raw data/raw --out data/processed/own.npz
+python scripts/evaluate.py --data data/processed/own.npz --out results/own
+```
+
+Every user needs usable open/fist calibration recordings. [Windows setup](docs/dev/windows-setup.md),
+[contributing](CONTRIBUTING.md), [pinout](docs/wiring/pinout.md), and the
+[hardware bring-up log](docs/wiring/bringup-log.md) cover the remaining setup.

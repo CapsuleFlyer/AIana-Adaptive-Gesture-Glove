@@ -4,6 +4,7 @@ Help for working on the project day to day.
 
 | File | What it covers |
 |---|---|
+| [`testing-log.md`](testing-log.md) | Software checks on macOS with made-up data, plus explicit untested limits |
 | [`windows-setup.md`](windows-setup.md) | From a fresh Windows laptop to a flashed glove: Python, drivers, Arduino IDE, VS Code, and fixes for the errors we actually hit |
 
 Related:
