@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from aiana.conflict import check_conflict
+
 from .api import EnrollResult, Recognizer
 from .features import window_features
 
@@ -14,7 +16,7 @@ class PrototypeRecognizer(Recognizer):
     Save/load are inherited from Recognizer and preserve examples and settings.
     """
 
-    def __init__(self, threshold=0.8, temperature=None, method="prototype", k=3):
+    def __init__(self, threshold=0.8, temperature=None, method="prototype", k=3, conflict_threshold=0.5):
         if not np.isfinite(threshold) or not 0 <= threshold <= 1:
             raise ValueError("threshold must be between 0 and 1")
         if temperature is not None and (not np.isfinite(temperature) or temperature <= 0):
@@ -23,6 +25,7 @@ class PrototypeRecognizer(Recognizer):
             raise ValueError("method must be 'prototype' or 'knn'")
         if not isinstance(k, int) or isinstance(k, bool) or k < 1:
             raise ValueError("k must be a positive integer")
+        self.conflict_threshold = conflict_threshold
         self.threshold = threshold
         self.temperature = temperature
         self.method = method
@@ -41,6 +44,7 @@ class PrototypeRecognizer(Recognizer):
         size = next(iter(self.prototypes.values())).size if self.prototypes else features[0].size
         if any(f.size != size for f in features):
             raise ValueError("All windows must have the same number of channels")
+        conflict = check_conflict(name, features, self, self.conflict_threshold)
         examples = np.stack(features)
         if name in self.examples:
             examples = np.concatenate((self.examples[name], examples))
@@ -48,7 +52,7 @@ class PrototypeRecognizer(Recognizer):
         self.examples[name] = examples
         self.prototypes[name] = prototype
         self.radii[name] = float(np.linalg.norm(examples - prototype, axis=1).mean())
-        return EnrollResult(ok=True)
+        return EnrollResult(True, conflict.nearest, conflict.similarity, conflict.warning)
 
     def explain(self, window):
         """Return best_gesture, distance, confidence and a machine-readable reason.
