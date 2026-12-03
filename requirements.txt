@@ -28,3 +28,6 @@ pyautogui
 # Dev
 pytest
 jupyter
+
+# Report generation
+python-docx
