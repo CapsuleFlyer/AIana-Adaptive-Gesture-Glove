@@ -15,7 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "docs" / "report" / "report.md"
 OUTPUT = ROOT / "docs" / "report" / "AIana_Report.docx"
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
-INLINE = re.compile(r"(\*\*.*?\*\*|\*.*?\*|\[TO FILL WITH REAL GLOVE DATA\]|\[PHOTO OF GLOVE\]|\[CIRCUIT DIAGRAM\])")
+INLINE = re.compile(
+    r"(\*\*.*?\*\*|\*.*?\*|AIana|\[TO FILL WITH REAL GLOVE DATA\]|\[PHOTO OF GLOVE\]|\[CIRCUIT DIAGRAM\])"
+)
 
 
 def _inline(paragraph, text):
@@ -25,6 +27,15 @@ def _inline(paragraph, text):
         bold = part.startswith("**") and part.endswith("**")
         italic = not bold and part.startswith("*") and part.endswith("*")
         visible = part[2:-2] if bold else part[1:-1] if italic else part
+        if visible == "AIana":
+            ai = paragraph.add_run("AI")
+            ai.font.name = "Georgia"
+            ai.bold = True
+            ai.italic = italic
+            ana = paragraph.add_run("ana")
+            ana.bold = bold
+            ana.italic = italic
+            continue
         run = paragraph.add_run(visible)
         run.bold = bold
         run.italic = italic

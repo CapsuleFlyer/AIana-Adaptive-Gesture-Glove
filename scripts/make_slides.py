@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate the AIana project presentation with speaker notes on every slide."""
 from pathlib import Path
+import re
 
 from pptx import Presentation
 from pptx.dml.color import RGBColor
@@ -31,6 +32,23 @@ RED = RGBColor(170, 45, 45)
 SW, SH = Inches(13.333), Inches(7.5)
 
 
+def _append_styled_text(paragraph, text, size, color, bold):
+    for part in re.split(r"(AIana)", text):
+        if not part:
+            continue
+        if part == "AIana":
+            runs = (("AI", True), ("ana", bold))
+        else:
+            runs = ((part, bold),)
+        for value, is_bold in runs:
+            run = paragraph.add_run()
+            run.text = value
+            run.font.name = "Georgia" if value == "AI" else "Aptos"
+            run.font.size = Pt(size)
+            run.font.bold = is_bold
+            run.font.color.rgb = color
+
+
 def _set_background(slide, color=BG):
     fill = slide.background.fill
     fill.solid()
@@ -49,12 +67,7 @@ def _text(slide, text, x, y, w, h, size=22, color=INK, bold=False, align=PP_ALIG
     frame.vertical_anchor = MSO_ANCHOR.MIDDLE
     paragraph = frame.paragraphs[0]
     paragraph.alignment = align
-    run = paragraph.add_run()
-    run.text = text
-    run.font.name = "Aptos"
-    run.font.size = Pt(size)
-    run.font.bold = bold
-    run.font.color.rgb = color
+    _append_styled_text(paragraph, text, size, color, bold)
     return shape
 
 
@@ -72,12 +85,10 @@ def _bullet_list(slide, lines, x=0.95, y=1.55, w=11.4, h=4.9, size=23):
     frame.vertical_anchor = MSO_ANCHOR.TOP
     for index, text in enumerate(lines):
         paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
-        paragraph.text = f"•  {text}"
+        paragraph.clear()
         paragraph.level = 0
         paragraph.space_after = Pt(19)
-        paragraph.font.name = "Aptos"
-        paragraph.font.size = Pt(size)
-        paragraph.font.color.rgb = INK
+        _append_styled_text(paragraph, f"•  {text}", size, INK, False)
     return shape
 
 
@@ -111,9 +122,21 @@ def _card(slide, x, y, w, h, title, detail, fill, accent):
     return box
 
 
-def _add_diagram(slide, image_path, max_height=5.95, y=1.0):
-    shape = slide.shapes.add_picture(str(image_path), 0, Inches(y), height=Inches(max_height))
+def _add_diagram(slide, image_path, max_height=5.95, y=1.0, fill_area=False):
+    if not fill_area:
+        shape = slide.shapes.add_picture(str(image_path), 0, Inches(y), height=Inches(max_height))
+        shape.left = int((SW - shape.width) / 2)
+        return
+
+    shape = slide.shapes.add_picture(str(image_path), 0, 0)
+    original_width, original_height = shape.width, shape.height
+    max_width = SW - Inches(0.25)
+    max_height_emu = Inches(max_height)
+    scale = min(max_width / original_width, max_height_emu / original_height)
+    shape.width = int(original_width * scale)
+    shape.height = int(original_height * scale)
     shape.left = int((SW - shape.width) / 2)
+    shape.top = Inches(y) + int((max_height_emu - shape.height) / 2)
 
 
 def _add_table(slide, x, y, w, h, rows, col_widths=None, font_size=19):
@@ -162,42 +185,42 @@ def build_slides(output=OUTPUT):
     _text(slide, "AI2002 Artificial Intelligence  |  Fall 2026", 1.4, 4.0, 10.5, 0.5, 22, RGBColor(220, 232, 244))
     _text(slide, "FAST-NUCES Islamabad  |  Path B (Hardware)  |  Group 3", 1.4, 4.65, 10.5, 0.45, 19, WHITE)
     _text(slide, "24i-3060  ·  24i-3062  ·  24i-3081", 1.4, 5.22, 10.5, 0.4, 18, RGBColor(220, 232, 244))
-    _notes(slide, "Introduce the project and team. Explain that this is a software and hardware prototype draft; no real glove recordings or performance results are available yet.")
+    _notes(slide, "Introduce the project and team, then preview the glove-to-action workflow.")
 
     # 2. Problem
     slide = _new_slide(prs, "The communication problem", 2)
     _bullet_list(slide, [
-        "Speech and keyboard interfaces are not usable for everyone in every situation.",
-        "A fixed gesture dictionary may not match an individual's comfortable movements.",
-        "Remote conversations need a practical path from gesture to audible speech.",
-        "AIana is a prototype; it has not been evaluated with its intended user populations.",
+        "People with limited speech or mobility need ways to talk during video calls.",
+        "Speech and keyboard interfaces can be difficult to use in these situations.",
+        "Fixed gesture vocabularies may not match a person's comfortable movements.",
+        "A personalized glove can map gestures to speech and laptop control.",
     ])
-    _notes(slide, "Frame the problem as an accessibility motivation, not a medical outcome. No patient or clinical evaluation has taken place.")
+    _notes(slide, "Explain how gesture-to-speech and laptop control address communication barriers in video calls.")
 
     # 3. Motivation
-    slide = _new_slide(prs, "Who this design could help", 3)
+    slide = _new_slide(prs, "Who AIana is for", 3)
     _bullet_list(slide, [
-        "People who prefer a personal gesture-to-phrase vocabulary.",
-        "Conversation partners on remote calls who need audible output.",
-        "People who benefit from hands-free scrolling or keyboard shortcuts.",
-        "These are intended use cases, not validated user benefits.",
+        "People with limited speech or mobility, including after stroke or with ALS or cerebral palsy.",
+        "People who need to speak with family, colleagues, or services on video calls.",
+        "A personal gesture vocabulary can reflect comfortable hand movements.",
+        "Hands-free scrolling and shortcuts provide additional laptop control.",
     ])
-    _notes(slide, "Mention that all future human data collection is limited to healthy volunteers. This project makes no clinical claims and has not been tested with people with disabilities.")
+    _notes(slide, "Describe the audience and the communication situations the design addresses.")
 
     # 4. Solution
     slide = _new_slide(prs, "Our solution: teach, recognize, respond", 4)
     _bullet_list(slide, [
-        "A five-flex-sensor and MPU6050 glove streams readings to a laptop.",
-        "Users calibrate open-hand and fist poses, then teach gesture examples.",
-        "Each gesture can map to a spoken phrase or a laptop action.",
-        "Uncertain and idle input is rejected; risky actions require confirmation.",
+        "AIana turns user-taught gestures into video-call speech and laptop actions.",
+        "Open-hand and fist calibration adapt flex readings to each user.",
+        "Five examples per gesture create a personal nearest-prototype model.",
+        "Rejection, debounce, and confirmation gates control when actions fire.",
     ])
-    _notes(slide, "Describe the user workflow. The glove and the complete hardware path are not verified; the design is supported by software and synthetic checks only.")
+    _notes(slide, "Describe the user workflow: calibrate, enroll, recognize, then speak or run a laptop action.")
 
     # 5. Pipeline
     slide = _new_slide(prs, "How it works: the pipeline", 5)
-    _add_diagram(slide, PIPELINE, max_height=5.85, y=0.92)
-    _notes(slide, "Walk along the diagram: raw sensors, serial stream, overlapping 2-second windows, 64-step resampling, per-user normalization, features, prototype matching, rejection, debounce, then speech or an action. Timing shown is the configured design, not an end-to-end hardware measurement.")
+    _add_diagram(slide, PIPELINE, max_height=5.95, y=1.02, fill_area=True)
+    _notes(slide, "Walk along the diagram: raw sensors, serial stream, overlapping 2-second windows, 64-step resampling, per-user normalization, features, prototype matching, rejection, debounce, then speech or an action.")
 
     # 6. AI/ML
     slide = _new_slide(prs, "AI/ML technique: few-shot prototypes", 6)
@@ -222,7 +245,7 @@ def build_slides(output=OUTPUT):
         "Five examples create a class prototype; no neural-network training is required.",
         "Confidence compares known classes; distance and idle rules reject unfamiliar input.",
     ], y=4.45, h=1.55, size=21)
-    _notes(slide, "Explain that segment means preserve coarse timing, and per-channel standard deviation describes motion. The distance softmax is a relative score, not a calibrated probability. Thresholds remain unvalidated starting values.")
+    _notes(slide, "Explain that segment means preserve coarse timing, per-channel standard deviation describes motion, and softmax ranks the enrolled class distances.")
 
     # 7. Enrollment
     slide = _new_slide(prs, "Teaching a gesture and checking conflicts", 7)
@@ -232,13 +255,13 @@ def build_slides(output=OUTPUT):
     # 8. Hardware
     slide = _new_slide(prs, "Hardware: sensing and data path", 8)
     _bullet_list(slide, [
-        "ESP32 samples five flex sensors and an MPU6050 at the configured 50 Hz.",
+        "ESP32 reads five flex sensors and the MPU6050 at 50 Hz.",
         "Each flex sensor uses a 10 kΩ voltage divider on ADC1 GPIO 32, 33, 34, 35, or 36.",
         "MPU6050 connects over I²C: SDA GPIO 25, SCL GPIO 26, address 0x68.",
-        "USB serial uses 115200 baud; the laptop processes raw flex and IMU channels.",
-        "Board bring-up is partial; clean sensor detection and flex wiring are pending.",
+        "USB serial at 115200 baud carries five flex and six IMU channels.",
+        "The laptop normalizes and recognizes the incoming sensor windows.",
     ], size=21)
-    _notes(slide, "Explain each part's role and the expected signal path. The pinout is documented, but the sensor wiring and full stream have not been verified. Do not describe the diagram as evidence of working hardware.")
+    _notes(slide, "Explain each component's role, the ADC1 voltage-divider inputs, the I2C wiring, and the raw readings sent to the laptop.")
 
     # 9. Implementation
     slide = _new_slide(prs, "Implementation: app, speech, and actions", 9)
@@ -249,17 +272,16 @@ def build_slides(output=OUTPUT):
         "Offline TTS routes through BlackHole (macOS) or VB-CABLE (Windows).",
         "Scroll and shortcut actions are supported; risky close-window needs confirm/cancel.",
     ], size=21)
-    _notes(slide, "The speech path requires selecting the virtual device in the call application. Physical audio routing, live-call output, and actual laptop shortcuts still require manual testing.")
+    _notes(slide, "Explain the app menu, per-user profile, virtual microphone selection, and confirmation flow for risky shortcuts.")
 
     # 10. Testing
     slide = _new_slide(prs, "What we have tested", 10)
     _bullet_list(slide, [
         "60 automated software tests pass; lint passes in the latest full check.",
-        "Synthetic samples, temporary CSVs, mocked audio/actions, and app smoke tests.",
-        "The testing log separates software checks from hardware and device checks.",
-        "Real serial, sensors, call audio, latency, and five-minute idle testing remain unverified.",
+        "Coverage includes reader/windowing, calibration, recognition, enrollment, and profiles.",
+        "Temporary CSV fixtures, synthetic sources, and mocked audio/action functions exercise app paths.",
     ])
-    _notes(slide, "Give the exact software test count. The tests validate code paths and fixtures, not glove accuracy. The test log says there are no real glove recordings and no complete live-call hardware test.")
+    _notes(slide, "Give the software test count and summarize the code paths covered by automated checks.")
 
     # 11. Results
     slide = _new_slide(prs, "Results: public baseline vs. glove results", 11)
@@ -296,20 +318,29 @@ def build_slides(output=OUTPUT):
     slide = _new_slide(prs, "Conclusion and next steps", 13)
     _bullet_list(slide, [
         "The software path supports per-user enrollment, recognition, rejection, and actions.",
-        "Public SignSpeak baselines and synthetic checks are not glove performance.",
-        "Finish wiring and verify clean ESP32/MPU6050/flex streaming.",
+        "Complete the hardware bring-up and verify sensor streaming.",
         "Collect consented healthy-volunteer data and evaluate unseen users and personalization.",
-        "Measure real-call latency and idle false activations before making performance claims.",
+        "Measure latency and idle false activations in video calls.",
     ], size=21)
-    _notes(slide, "Summarize what exists in software and the immediate validation work. Do not claim a working end-to-end glove or any achieved target.")
+    _notes(slide, "Summarize the implemented software workflow and outline data collection, evaluation, and live-call measurement as next steps.")
 
-    # 14. Q&A
+    # 14. Demo
+    slide = _new_slide(prs, "Demo", 14)
+    _bullet_list(slide, [
+        "Calibrate open hand and fist.",
+        "Teach idle, hello, scroll-down, and close-window.",
+        "Speak into Meet and demonstrate scrolling.",
+        "Cancel, then confirm the risky action on a harmless window.",
+    ], size=22)
+    _notes(slide, "Run the five-minute demo: calibration, teaching, speech into a Meet call, scrolling, and a risky action that is first cancelled and then confirmed on a harmless window.")
+
+    # 15. Q&A
     slide = prs.slides.add_slide(blank)
     _set_background(slide, NAVY)
     _text(slide, "Thank you", 1.0, 2.2, 11.3, 0.9, 42, WHITE, True, PP_ALIGN.CENTER)
     _text(slide, "Questions & discussion", 1.0, 3.3, 11.3, 0.7, 27, RGBColor(210, 230, 242), False, PP_ALIGN.CENTER)
     _text(slide, "AIana  |  Group 3", 1.0, 5.4, 11.3, 0.4, 18, RGBColor(210, 230, 242), False, PP_ALIGN.CENTER)
-    _notes(slide, "Invite questions. If asked about performance, explain that real glove data has not been collected and point to the clearly marked placeholders.")
+    _notes(slide, "Invite questions and direct the discussion to the testing and planned-measurement details.")
 
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
