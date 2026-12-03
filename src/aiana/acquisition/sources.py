@@ -6,6 +6,7 @@ so the rest of the pipeline does not care whether the data comes from the real g
 a recorded file, or the fake glove.
 """
 import csv
+import threading
 import time
 from typing import Dict, Iterator, List, Optional, Tuple
 
@@ -32,10 +33,16 @@ class SerialSource:
         self.port = port
         self.baud = baud
         self.stats = StreamStats()
+        self._stop = threading.Event()
+
+    def close(self):
+        """Stop at the next serial timeout, allowing the app worker to finish."""
+        self._stop.set()
 
     def read_samples(self) -> Iterator[Sample]:
         import serial  # imported here so tests and replay work without pyserial
 
+        self._stop.clear()
         port = self.port or find_port()
         if port is None:
             raise RuntimeError("No CP210x port found. Plug in the glove (data cable) or pass port='COM5'.")
@@ -43,7 +50,7 @@ class SerialSource:
         time.sleep(0.5)
         ser.reset_input_buffer()
         try:
-            while True:
+            while not self._stop.is_set():
                 line = ser.readline().decode("ascii", errors="ignore")
                 if not line.strip() or line.startswith("#"):
                     continue
