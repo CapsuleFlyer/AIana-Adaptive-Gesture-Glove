@@ -37,3 +37,6 @@ saved_models/*
 
 # Paper PDFs are optional to commit
 # docs/papers/*.pdf
+
+# Made-up raw recordings generated for software checks
+data/fake_raw/
