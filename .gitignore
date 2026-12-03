@@ -40,3 +40,6 @@ saved_models/*
 
 # Made-up raw recordings generated for software checks
 data/fake_raw/
+
+# Submission archive output
+dist/
