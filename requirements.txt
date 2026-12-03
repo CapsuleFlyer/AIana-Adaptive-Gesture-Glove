@@ -31,3 +31,4 @@ jupyter
 
 # Report generation
 python-docx
+python-pptx
