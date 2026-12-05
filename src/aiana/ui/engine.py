@@ -4,7 +4,15 @@ import json
 import threading
 import time
 from collections import deque
-from datetime import date
+from datetime import date, datetime
+from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
+from aiana.models.features import window_features
+from aiana.conflict import check_conflict
+from aiana.actions.dispatcher import ActionDispatcher
+from aiana.actions.laptop import run_laptop_action
+from aiana.actions import speech
+from aiana.app.profile import delete_gesture
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +47,15 @@ class GloveEngine:
         self.drops = 0
         self.last = None
         self.thread = None
+        self.realtime = realtime
+        self.settings = dict(threshold=.8, reps=7, mode='speakers', rate=170, enabled=False)
+        self.history = deque(maxlen=100)
+        self.session = None
+        self.results = {}
+        self.excluded = set()
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.dispatcher = ActionDispatcher(self.profile.gestures, self._speak, run_laptop_action)
+
 
     def start(self):
         self.thread = threading.Thread(target=self._read, daemon=True)
@@ -69,6 +86,18 @@ class GloveEngine:
                         self.state = self.profile.recognizer.explain(w)
                         name, _ = self.profile.recognizer.predict(w)
                         self.state['detection'] = self.debounce.update(name)
+                        feature = window_features(w)
+                        model = self.profile.recognizer
+                        names = list(model.prototypes)
+                        if names:
+                            distances = np.array([np.linalg.norm(feature-model.prototypes[n]) for n in names])
+                            temperature = model.temperature or max(float(np.median(list(model.radii.values()))), .02)
+                            scores = np.exp(-(distances-distances.min())/temperature)
+                            scores /= scores.sum()
+                            self.state['candidates'] = sorted([dict(name=n, probability=float(v)) for n,v in zip(names,scores)], key=lambda x: -x['probability'])[:3]
+                        if self.state['detection']:
+                            self.pool.submit(self.dispatch, self.state['detection'], self.state['confidence'])
+                        self.dispatcher.handle(None)
                 if not getattr(self.source, 'realtime', True):
                     time.sleep(.0001)
         except Exception as exc:
@@ -88,7 +117,9 @@ class GloveEngine:
                 rate = round((len(self.ring)-1)*1000/elapsed, 1) if elapsed > 0 else 0
             return dict(user=self.user, source=self.kind, connected=self.connected,
                         raw=raw, flex=flex, rate=rate, drops=self.drops, mode=self.mode,
-                        calibrated=self.profile.normalizer is not None, state=self.state.copy())
+                        calibrated=self.profile.normalizer is not None, state=self.state.copy(),
+                        session=self.session, settings=self.settings.copy(), history=list(self.history),
+                        pending=(dict(name=self.dispatcher.pending[0]['name'], remaining=max(0,5-time.monotonic()+self.dispatcher.pending[1])) if self.dispatcher.pending else None))
 
     def begin(self, word=None, reps=7):
         with self.lock:
@@ -98,6 +129,7 @@ class GloveEngine:
                 raise ValueError('Use lowercase letters, digits and hyphens for the word')
             if not 1 <= reps <= 30:
                 raise ValueError('Choose between 1 and 30 repetitions')
+            self.session = dict(id=uuid4().hex, word=word, reps=[dict(status='pending', path=None, drops=0) for _ in range(reps if word else 2)])
             self.mode = 'train' if word else 'calibrate'
             self.job = dict(names=[word]*reps if word else ['open', 'fist'], rep=0, tick=0, samples=[], calibration=[])
             self.clips = []
@@ -115,9 +147,15 @@ class GloveEngine:
         if tick > 200:
             j['samples'].append(sample)
         j['tick'] += 1
+        index = j.get('redo', j['rep'])
+        self.session['reps'][index]['status'] = 'current'
         if len(j['samples']) == 100:
             path = self._save(name, j['samples'])
             self.clips.append(str(path))
+            drops = sum(max(0,b.seq-a.seq-1) for a,b in zip(j['samples'],j['samples'][1:]))
+            self.session['reps'][index] = dict(status='failed' if drops>5 else 'done', path=str(path), drops=drops)
+            if drops>5:
+                self.excluded.add(str(path))
             j['calibration'].append(np.stack([s.values for s in j['samples']]))
             j['rep'] += 1
             if j['rep'] == len(j['names']):
@@ -154,25 +192,168 @@ class GloveEngine:
             if self.job:
                 raise ValueError('Wait for capture to finish')
             if not self.profile.normalizer:
-                raise ValueError('Calibrate your glove first')
-            model = PrototypeRecognizer()
-            grouped = {}
-            for path in (self.root / 'data/raw' / self.user).glob('*.csv'):
-                name = path.stem.rsplit('_', 1)[0]
-                if name in ('open', 'fist'):
-                    continue
-                raw = np.loadtxt(path, delimiter=',', skiprows=1)[:, 1:]
-                grouped.setdefault(name, []).append(resample_window(self.profile.normalizer.transform(raw)))
-            warnings = []
-            for name, windows in grouped.items():
-                result = model.enroll(name, windows)
-                if result.warning:
-                    warnings.append(result.warning)
+                raise ValueError('Calibrate first')
+            stages = []
+            def stage(name, fn):
+                start = time.perf_counter()
+                result = fn()
+                stages.append(dict(name=name, ms=(time.perf_counter()-start)*1000))
+                return result
+            def load():
+                grouped = {}
+                for path in (self.root / 'data/raw' / self.user).glob('*.csv'):
+                    name = path.stem.rsplit('_',1)[0]
+                    if name not in ('open','fist') and str(path) not in self.excluded:
+                        grouped.setdefault(name, []).append(np.loadtxt(path,delimiter=',',skiprows=1)[:,1:])
+                if not grouped:
+                    raise ValueError('Record a gesture first')
+                return grouped
+            grouped = stage('Load clips', load)
+            normalized = stage('Calibrate & normalize', lambda: {n:[self.profile.normalizer.transform(w) for w in ws] for n,ws in grouped.items()})
+            windows = stage('Resample to 64 steps', lambda: {n:[resample_window(w) for w in ws] for n,ws in normalized.items()})
+            features = stage('Extract features', lambda: {n:np.stack([window_features(w) for w in ws]) for n,ws in windows.items()})
+            model = PrototypeRecognizer(threshold=self.settings['threshold'])
+            def build():
+                for n,fs in features.items():
+                    model.examples[n] = fs
+                    model.prototypes[n] = fs.mean(0)
+                    model.radii[n] = float(np.linalg.norm(fs-fs.mean(0),axis=1).mean())
+            stage('Build prototypes', build)
+            conflicts = stage('Check conflicts', lambda: {n:check_conflict(n,fs,model).warning for n,fs in features.items()})
+            def test():
+                accuracy = {}
+                for name, ws in windows.items():
+                    correct = 0
+                    if len(ws)<2:
+                        accuracy[name] = None
+                        continue
+                    for index,w in enumerate(ws):
+                        trial = PrototypeRecognizer(threshold=self.settings['threshold'])
+                        for n,examples in windows.items():
+                            trial.enroll(n,[v for i,v in enumerate(examples) if n!=name or i!=index])
+                        result = trial.explain(w)
+                        correct += result['best_gesture']==name and result['reason'] in ('accepted','idle')
+                    accuracy[name] = correct/len(ws)
+                return accuracy
+            accuracy = stage('Self-test', test)
             self.profile.recognizer = model
-            save_profile(self.user, self.profile, self.root / 'saved_models')
-            return {'warnings': warnings, 'gestures': self.gestures()}
+            self.results = {n:dict(warning=conflicts[n], accuracy=accuracy[n]) for n in features}
+            self.persist()
+            return dict(stages=stages, gestures=self.gestures(), warnings=[v for v in conflicts.values() if v])
+
+    def persist(self):
+        save_profile(self.user, self.profile, self.root / 'saved_models')
 
     def gestures(self):
         with self.lock:
-            return [dict(name=n, examples=len(v), radius=self.profile.recognizer.radii[n])
-                    for n, v in self.profile.recognizer.examples.items()]
+            mapping = {g['name']:g for g in self.profile.gestures['gestures']}
+            return [dict(name=n, examples=len(v), radius=self.profile.recognizer.radii[n], action=mapping.get(n), **self.results.get(n,{}))
+                    for n,v in self.profile.recognizer.examples.items()]
+
+    def cancel(self):
+        with self.lock:
+            self.job = None
+            self.mode = 'idle'
+            if self.session:
+                for rep in self.session['reps']:
+                    if rep['status']=='current':
+                        rep['status']='pending'
+            if hasattr(self.source,'set_gesture'):
+                self.source.set_gesture('idle')
+            self.state = {'phase':'Cancelled'}
+
+    def discard(self):
+        with self.lock:
+            self.cancel()
+            for rep in (self.session or {}).get('reps',[]):
+                if rep['path']:
+                    Path(rep['path']).unlink(missing_ok=True)
+            self.session = None
+
+    def redo(self, index):
+        with self.lock:
+            if self.job or not self.session or not self.session['word']:
+                raise ValueError('Finish a training session first')
+            if not 0<=index<len(self.session['reps']):
+                raise ValueError('Invalid repetition')
+            rep = self.session['reps'][index]
+            if rep['path']:
+                Path(rep['path']).unlink(missing_ok=True)
+            self.job = dict(names=[self.session['word']], rep=0, redo=index, tick=0, samples=[], calibration=[])
+            self.mode='train'
+            self.state=dict(rep=index+1,reps=len(self.session['reps']),phase='Rest')
+
+    def switch_source(self, kind, port=None):
+        if kind not in ('fake','serial'):
+            raise ValueError('Source must be fake or serial')
+        if self.job:
+            raise ValueError('Cancel capture before switching source')
+        self.close()
+        with self.lock:
+            self.source = PuppetSource(realtime=self.realtime) if kind=='fake' else SerialSource(port)
+            self.kind=kind
+            self.stop=threading.Event()
+            self.ring.clear()
+            self.window.reset()
+            self.last=None
+            self.drops=0
+            self.mode='idle'
+            self.state={}
+        self.start()
+
+    def switch_user(self, user):
+        with self.lock:
+            if self.job:
+                raise ValueError('Cancel capture before switching user')
+            profile=load_profile(user,self.root/'saved_models')
+            self.user,self.profile=user,profile
+            self.session=None
+            self.history.clear()
+            self.mode='idle'
+            self.window.reset()
+            self.dispatcher=ActionDispatcher(profile.gestures,self._speak,run_laptop_action)
+
+    def action(self,name,body):
+        if not valid_name(name):
+            raise ValueError('Invalid gesture name')
+        if body.get('type') not in ('speak','laptop'):
+            raise ValueError('Choose speak or laptop')
+        if body['type']=='speak' and not body.get('phrase'):
+            raise ValueError('Enter a phrase')
+        if body['type']=='laptop' and body.get('action') not in ('scroll_up','scroll_down','ctrl+tab','alt+f4','space'):
+            raise ValueError('Unsupported laptop action')
+        with self.lock:
+            self.profile.gestures['gestures']=[g for g in self.profile.gestures['gestures'] if g['name']!=name]+[dict(body,name=name)]
+            self.dispatcher.map[name]=dict(body,name=name)
+            self.persist()
+
+    def delete(self,name):
+        with self.lock:
+            if self.job:
+                raise ValueError('Finish capture first')
+            delete_gesture(self.profile,name)
+            self.dispatcher.map.pop(name,None)
+            self.excluded.update(str(p) for p in (self.root/'data/raw'/self.user).glob(f'{name}_*.csv'))
+            self.persist()
+
+    def configure(self,values):
+        merged=self.settings|values
+        if not 0<=merged['threshold']<=1 or not 1<=merged['reps']<=30 or not 80<=merged['rate']<=300 or merged['mode'] not in ('speakers','mic'):
+            raise ValueError('Invalid settings range')
+        with self.lock:
+            self.settings=merged
+            self.profile.recognizer.threshold=merged['threshold']
+        return self.settings
+
+    def _speak(self,text):
+        if self.settings['enabled']:
+            speech.speak(text,mode=self.settings['mode'],rate=self.settings['rate'])
+
+    def dispatch(self,name,confidence=1):
+        try:
+            outcome=self.dispatcher.handle(name)
+        except Exception as exc:
+            outcome='Error: '+str(exc)
+        with self.lock:
+            self.history.appendleft(dict(time=datetime.now().isoformat(timespec='seconds'),word=name,confidence=confidence,happened=outcome))
+        return {'outcome':outcome}

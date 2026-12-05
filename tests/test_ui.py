@@ -54,3 +54,40 @@ def test_validation_and_websocket(tmp_path):
             frame = ws.receive_json()
             assert len(frame['raw']) == 11
             assert frame['source'] == 'fake'
+
+
+def test_management_endpoints(tmp_path):
+    engine = GloveEngine(root=tmp_path, realtime=False)
+    with TestClient(create_app(engine)) as c:
+        assert c.get('/api/ports').status_code == 200
+        assert c.post('/api/source',json={'kind':'fake'}).status_code == 200
+        assert c.post('/api/source',json={'kind':'bad'}).status_code == 400
+        assert c.post('/api/user',json={'user':'user02'}).status_code == 200
+        assert c.get('/api/user').json()['user']=='user02'
+        assert c.post('/api/user',json={'user':'../bad'}).status_code==400
+        assert c.put('/api/settings',json={'threshold':.7,'reps':3}).status_code==200
+        assert c.get('/api/settings').json()['reps']==3
+        assert c.put('/api/settings',json={'threshold':2}).status_code==400
+        assert c.post('/api/speech',json={'enabled':False,'mode':'mic'}).status_code==200
+        assert c.post('/api/speech/test').status_code==200
+        assert c.put('/api/gestures/hello/action',json={'type':'speak','phrase':'Hello'}).status_code==200
+        assert c.post('/api/actions/cancel').status_code==200
+        assert c.delete('/api/gestures/hello').status_code==200
+        assert c.post('/api/calibrate').status_code==200
+        wait(c)
+        c.post('/api/train/start',json={'word':'hello','reps':2})
+        wait(c)
+        old = engine.session['reps'][0]['path']
+        assert c.post('/api/train/redo',json={'rep':0}).status_code==200
+        wait(c)
+        assert len(list((tmp_path/'data/raw/user02').glob('hello_*.csv')))==2
+        result=c.post('/api/process').json()
+        assert len(result['stages'])==7
+        assert result['gestures'][0]['accuracy'] is not None
+        assert old != engine.session['reps'][0]['path']
+        assert c.post('/api/train/discard').status_code==200
+        assert not list((tmp_path/'data/raw/user02').glob('hello_*.csv'))
+        assert list((tmp_path/'data/raw/user02').glob('open_*.csv'))
+        c.post('/api/train/start',json={'word':'idle'})
+        assert c.post('/api/train/cancel').status_code==200
+        assert engine.job is None

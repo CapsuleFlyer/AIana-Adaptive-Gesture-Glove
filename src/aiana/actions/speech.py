@@ -64,7 +64,7 @@ def read_wav(path):
     return data, sr
 
 
-def speak(text, mode="mic", device_name=None, blocking=True):
+def speak(text, mode="mic", device_name=None, blocking=True, rate=170):
     """Return (synthesis seconds, total seconds). Print mode needs no audio packages."""
     if mode not in ("mic", "speakers", "print"):
         raise ValueError("mode must be mic, speakers or print")
@@ -83,7 +83,7 @@ def speak(text, mode="mic", device_name=None, blocking=True):
             raise RuntimeError(f"Output device '{name}' not found. {install} "
                                "Use --mode speakers for default output, or --list to see devices.")
     t0 = time.perf_counter()
-    wav = synth(text)
+    wav = synth(text) if rate == 170 else synth(text, rate=rate)
     t1 = time.perf_counter()
     data, sr = read_wav(wav)
     sd.play(data, sr, device=device)

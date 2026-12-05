@@ -3,7 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Body
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -50,9 +50,7 @@ def create_app(engine=None):
 
     @app.post('/api/train/cancel')
     def cancel():
-        with engine.lock:
-            engine.job = None
-            engine.mode = 'idle'
+        engine.cancel()
         return {'ok': True}
 
     @app.get('/api/gestures')
@@ -83,6 +81,63 @@ def create_app(engine=None):
                 raise HTTPException(409, 'Fake hand is unavailable during capture or with serial')
             engine.source.set_gesture(body.gesture)
         return {'ok': True}
+
+    @app.get('/api/ports')
+    def ports():
+        from serial.tools import list_ports
+        return [dict(port=p.device, description=p.description) for p in list_ports.comports()]
+
+    @app.post('/api/source')
+    def source(body: dict = Body(...)):
+        return run(lambda: engine.switch_source(body.get('kind'),body.get('port')))
+
+    @app.get('/api/user')
+    def user():
+        return {'user':engine.user}
+
+    @app.post('/api/user')
+    def set_user(body: dict = Body(...)):
+        return run(lambda: engine.switch_user(body.get('user','')))
+
+    @app.get('/api/settings')
+    def settings():
+        return engine.settings
+
+    @app.put('/api/settings')
+    def settings_update(body: dict = Body(...)):
+        return run(lambda: engine.configure(body))
+
+    @app.post('/api/speech')
+    def speech(body: dict = Body(...)):
+        return run(lambda: engine.configure(body))
+
+    @app.post('/api/speech/test')
+    def speech_test():
+        engine.pool.submit(engine._speak,'AIana is ready')
+        return {'ok':True}
+
+    @app.put('/api/gestures/{name}/action')
+    def action(name: str, body: dict = Body(...)):
+        return run(lambda: engine.action(name,body))
+
+    @app.delete('/api/gestures/{name}')
+    def delete(name: str):
+        return run(lambda: engine.delete(name))
+
+    @app.post('/api/train/redo')
+    def redo(body: dict = Body(...)):
+        return run(lambda: engine.redo(body.get('rep',-1)))
+
+    @app.post('/api/train/discard')
+    def discard():
+        engine.discard()
+        return {'ok':True}
+
+    @app.post('/api/actions/{command}')
+    def dispatch(command: str):
+        if command not in ('confirm','cancel'):
+            raise HTTPException(400,'Choose confirm or cancel')
+        return engine.dispatch(command)
 
     @app.websocket('/ws')
     async def ws(socket: WebSocket):
