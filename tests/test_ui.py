@@ -3,10 +3,19 @@
 import time
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from aiana.ui.engine import GloveEngine
 from aiana.ui.server import create_app
+
+
+@pytest.fixture(autouse=True)
+def silent_audio(monkeypatch):
+    """Speech defaults on in the UI; automated capture tests must not play audio."""
+    from aiana.actions import speech
+
+    monkeypatch.setattr(speech, "speak", lambda *args, **kwargs: None)
 
 
 def wait(client):
@@ -59,6 +68,7 @@ def test_validation_and_websocket(tmp_path):
 
 def test_management_endpoints(tmp_path, monkeypatch):
     from aiana.actions import speech
+
     monkeypatch.setattr(speech, "speak", lambda *args, **kwargs: None)
     engine = GloveEngine(root=tmp_path, realtime=False)
     with TestClient(create_app(engine)) as c:

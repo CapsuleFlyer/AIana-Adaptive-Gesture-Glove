@@ -49,7 +49,7 @@ class GloveEngine:
         self.last = None
         self.thread = None
         self.realtime = realtime
-        self.settings = dict(threshold=0.8, reps=7, mode="speakers", rate=170, enabled=False)
+        self.settings = dict(threshold=0.8, reps=7, mode="speakers", rate=170, enabled=True)
         self.history = deque(maxlen=100)
         self.session = None
         self.results = {}

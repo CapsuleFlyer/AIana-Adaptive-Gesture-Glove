@@ -67,14 +67,47 @@ def main():
                 def shot(name):
                     page.screenshot(path=str(OUT / name), full_page=True)
 
+                assert "FINISHED" not in page.locator("#home").inner_text()
+                assert page.locator("select, input[type=checkbox]").count() == 0
+                assert page.locator("#speaker").get_attribute("aria-checked") == "true"
+                poses = []
+                for gesture in ("open", "fist", "point"):
+                    post("/fake/hand", {"gesture": gesture})
+                    page.wait_for_timeout(350)
+                    poses.append(
+                        page.locator('[data-hand="home"] svg path').evaluate_all(
+                            "nodes => JSON.stringify(nodes.map(n => n.getAttribute('d')))"
+                        )
+                    )
+                assert len(set(poses)) == 3, "Finger must visibly change across open/fist/point"
+                post("/fake/hand", {"gesture": "idle"})
                 shot("home.png")
                 page.locator("nav button", has_text="Monitor").click()
-                page.wait_for_timeout(1200)
+                page.wait_for_timeout(5200)
+                assert not page.locator(".library-card:visible").count()
+                assert not page.locator("[data-hand]:visible").count()
+                page.locator("#pause").click()
+                assert page.locator("#pause").inner_text() == "Resume"
+                page.locator("#pause").click()
+                page.locator(".channel-chips button").first.click()
+                assert (
+                    page.locator(".channel-chips button").first.get_attribute("aria-pressed")
+                    == "false"
+                )
+                page.locator(".channel-chips button").first.click()
                 shot("monitor.png")
                 page.locator("nav button", has_text="Train").click()
+                page.locator("#laptop-choice").click()
+                assert page.locator("#phrase-field").is_hidden()
+                page.locator("#laptop .select-trigger").click()
+                page.locator("#laptop-list").get_by_text("Scroll up", exact=True).click()
+                page.locator("#confirm-action").click()
+                assert page.locator("#confirm-action").get_attribute("aria-checked") == "true"
+                page.locator("#speak-choice").click()
                 post("/train/start", {"word": "hello", "reps": 7})
                 page.wait_for_function("document.getElementById('phase').textContent==='3'")
                 shot("train-countdown.png")
+                page.wait_for_function("document.querySelector('#segments .done') !== null")
                 post("/train/cancel")
                 page.get_by_text("Process & train", exact=True).click()
                 page.get_by_text("Self-test on your own recordings", exact=True).wait_for()
@@ -85,10 +118,14 @@ def main():
                 page.wait_for_function(
                     "document.getElementById('prediction').textContent==='hello'"
                 )
+                page.locator("#feed .history-row").first.wait_for()
+                assert not page.locator(".library-card:visible").count()
+                assert page.locator("#simulate button", has_text="idle").count() == 1
+                assert page.locator("#candidates .threshold-marker").count() == 3
                 shot("interpret.png")
                 page.set_viewport_size({"width": 1280, "height": 800})
                 shot("interpret-1280.png")
-                page.get_by_text("Settings", exact=True).click()
+                page.get_by_role("button", name="Settings", exact=True).click()
                 page.locator("#settings").wait_for(state="visible")
                 shot("settings-1280.png")
                 assert not errors, errors
