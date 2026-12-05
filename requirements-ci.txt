@@ -8,3 +8,7 @@ matplotlib
 pyyaml
 pytest
 ruff
+fastapi
+uvicorn
+httpx
+pyserial
