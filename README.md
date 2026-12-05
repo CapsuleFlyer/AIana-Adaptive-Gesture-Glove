@@ -180,7 +180,7 @@ Details and weekly targets: [`project-flow.md`](project-flow.md). Required deliv
 
 ## 8. Quick start
 
-Desktop web UI (initial implementation; see [UI status](src/aiana/ui/README.md)):
+Desktop web UI (see [signal studio guide](src/aiana/ui/README.md)):
 
 ```bash
 python -m pip install -r requirements.txt

@@ -1,33 +1,57 @@
-# AIana signal studio (work in progress)
+# AIana signal studio
 
-Launch from the repository root:
+Run from the repository root:
 
 ```sh
 python -m pip install -r requirements.txt
 PYTHONPATH=src python -m aiana.ui --source fake --user user01
 ```
 
-For hardware use `--source serial --port COM5` (or the macOS device path).
-The server binds to 127.0.0.1:8765 and opens a browser. Fake samples are invented;
-they demonstrate software behavior, not recognition accuracy on a real glove.
+The app opens http://127.0.0.1:8765. For hardware, choose serial in Settings or
+launch with `--source serial --port COM5` (use the device path on macOS).
 
-Home starts open/fist calibration. Monitor shows eleven raw channels with a rolling
-five-second history. Train captures seven repetitions after rest and countdown,
-writing interface-v1 CSVs to data/raw/<user>. Process normalizes and resamples
-recordings to 64 steps, enrolls prototypes, and reports conflict warnings.
-Interpret uses the existing Windower, PrototypeRecognizer and Debouncer.
-Profiles are saved with the existing profile persistence functions.
+- **Home**: calibration and navigation. Follow the sample-timed open-hand and fist
+  prompts. Calibration checks that every finger has a usable motion range.
+- **Monitor**: rolling five-second flex ADC, acceleration in g and rotation in deg/s,
+  channel toggles, pause/reset, numeric readings, sample rate and drop counts.
+- **Train**: teach idle first, then gesture slugs. Choose a spoken phrase or laptop
+  action, optionally requiring confirmation. Each repetition has rest, countdown,
+  and 100 captured samples. More than five dropped samples fails that repetition.
+  Redo individual repetitions, cancel capture or discard only the current session.
+- **Process & train**: load, normalize, resample, extract features, build prototypes,
+  check conflicts and leave-one-out self-test. Timings are measured on the backend.
+  Accuracy is explicitly a self-test on your own recordings, not held-out-user or
+  clinical evidence. A class needs at least two examples for its self-test.
+- **Interpret**: live rejection reason, top-three relative class probabilities,
+  threshold marker, speech toggle/output selection/test, confirmation countdown,
+  action history and fake-hand simulation. Three agreeing windows and a 1.5-second
+  refractory interval use the existing Debouncer. Probabilities compare known
+  classes; distance rejection still applies to unfamiliar movement.
+- **Settings**: source/serial port, user, threshold, repetitions and speech rate/output.
+  Settings persist per user. Shortcuts 1–4 navigate; Space controls the active mode.
 
-The interface uses plain HTML/CSS/JS and canvas. Fonts are optional network assets;
-system fallbacks and all operational controls work offline.
+Raw recordings use interface-v1 CSVs in `data/raw/<user>`. Profiles and UI preferences
+live in `saved_models/<user>`. Discard affects only the current capture session;
+deleting a model gesture retains raw recordings but excludes them from processing.
+Calibration clips are excluded from prototype processing. Fake samples are invented and
+must not be reported as real glove accuracy. Browser assets work offline with system
+font fallbacks. Mic mode requires BlackHole 2ch on macOS or CABLE Input on Windows.
 
-## Remaining work
+The UI reuses the acquisition sources, Windower, resampling, Normalizer, feature
+extractor, PrototypeRecognizer, conflict checker, Debouncer, ActionDispatcher,
+speech and profile persistence. No frontend build step or framework is required.
 
-This is an initial implementation, not the completed five-step specification.
-Source/user switching, gesture deletion and action editing, speech and laptop
-execution, settings, per-repetition redo/discard and drop rejection, pipeline stage
-timings, leave-one-out self-tests, top-three candidates, action history, serial
-port selection, channel toggles, calibrated timestamps, tilt visualization and
-Playwright screenshots are not implemented yet. Monitor plots use raw normalized
-axis positions; physical-unit tick labels remain to be added. Calibration reserves
-open/fist filenames, so those names are excluded from prototype processing.
+## Report screenshots
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python scripts/ui_screenshots.py
+```
+
+This starts an isolated fake server on port 8766, uses a temporary profile, records
+idle/hello/point via the API and writes screenshots to `docs/ui/`. It checks browser
+errors and captures both 1440×900 and 1280×800 layouts. It is not part of normal tests.
+
+Inspired by the Lexicon Glove workflow (cited in the project README); our own
+implementation and design.

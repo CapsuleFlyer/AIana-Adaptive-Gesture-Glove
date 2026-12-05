@@ -1,1 +1,166 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AIana · Signal studio</title><link rel="stylesheet" href="style.css"><body><aside><h2><b>AI</b>ana<span> SIGNAL STUDIO</span></h2><nav></nav><small id="connection">Connecting…</small></aside><main><header><span>PERSONAL GESTURE INSTRUMENT</span><span id="user"></span></header><h1 id="title">Your hands. Your voice.</h1><section id="home"><p>A space to teach movement, find your signal, and be heard.</p><div class="cards"><button onclick="page(2)">01 / Train new gesture<small>Give a movement meaning →</small></button><button onclick="page(3)">02 / Interpret<small>Turn your gestures into words →</small></button><button onclick="page(1)">03 / Monitor sensors<small>Explore all eleven channels →</small></button></div><article><h2>Make it yours</h2><p id="calibration">Calibration establishes your comfortable range of motion.</p><button onclick="api('/calibrate')">Calibrate open hand + fist</button></article></section><section id="monitor" hidden><p>Live signals · rolling five seconds · ADC / g / deg/s</p><button onclick="paused=!paused">Pause / Resume</button><button onclick="history=[]">Reset</button><div id="charts"></div><table id="readout"></table></section><section id="train" hidden><p>Teach idle first: relaxed, natural movement helps reject unintended gestures.</p><form id="training"><label>Word to teach<input id="word" placeholder="hello" required pattern="[a-z0-9-]+"></label><label>Action<select id="action-type"><option value="speak">Speak phrase</option><option value="laptop">Laptop action</option></select></label><label>Phrase<input id="phrase" placeholder="Hello there"></label><label>Laptop action<select id="laptop"><option>scroll_down</option><option>scroll_up</option><option>ctrl+tab</option><option>alt+f4</option><option>space</option></select></label><label><input id="confirm-action" type="checkbox">Needs confirmation</label><button>Start training</button></form><button onclick="api('/train/cancel')">Cancel capture</button><button onclick="api('/train/discard')">Discard session</button><button onclick="process()">Process & train</button><div id="segments"></div><canvas id="mini" width="1000" height="130"></canvas><article id="result">Your recordings stay on this computer.</article></section><section id="interpret" hidden><button onclick="api('/interpret/start')">Start listening</button><button onclick="api('/interpret/stop')">Stop</button><h2 id="prediction">Listening…</h2><div class="meter"><progress id="confidence" max="1" value="0"></progress><i id="threshold"></i></div><div id="candidates"></div><label><input type="checkbox" id="speaker">Speak detections</label><select id="speech-mode"><option value="speakers">Computer speakers</option><option value="mic">Virtual microphone</option></select><button onclick="api('/speech/test')">Test speech</button><div id="pending"></div><button onclick="api('/actions/confirm')">Confirm action</button><button onclick="api('/actions/cancel')">Cancel action</button><div id="feed"></div><p id="reason"></p><div id="simulate"></div></section><article class="instrument"><svg id="hand" viewBox="0 0 260 230" role="img" aria-label="Live finger flex"><rect x="65" y="120" width="140" height="90" rx="38" fill="#262c36"/></svg><div><span class="eyebrow">LIVE / HAND SIGNAL</span><h2 id="phase">Ready when you are.</h2><p id="rep"></p><div id="values"></div></div></article><article><h2>Gesture library</h2><div id="library">No gestures yet. Calibrate, then teach your first gesture.</div></article><output id="toast" role="status"></output></main><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIana · Signal studio</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<aside>
+<h2>
+<b>AI</b>ana<span> SIGNAL STUDIO</span>
+</h2>
+<nav>
+</nav>
+<button onclick="openSettings()">Settings</button>
+<small id="connection">Connecting…</small>
+</aside>
+<main>
+<header>
+<span>PERSONAL GESTURE INSTRUMENT</span>
+<span id="user">
+</span>
+</header>
+<h1 id="title">Your hands. Your voice.</h1>
+<section id="home">
+<p>A space to teach movement, find your signal, and be heard.</p>
+<div class="cards">
+<button onclick="page(2)">01 / Train new gesture<small>Give a movement meaning →</small>
+</button>
+<button onclick="page(3)">02 / Interpret<small>Turn your gestures into words →</small>
+</button>
+<button onclick="page(1)">03 / Monitor sensors<small>Explore all eleven channels →</small>
+</button>
+</div>
+<article>
+<h2>Make it yours</h2>
+<p id="calibration">Calibration establishes your comfortable range of motion.</p>
+<button onclick="api('/calibrate')">Calibrate open hand + fist</button>
+</article>
+</section>
+<section id="monitor" hidden>
+<p>Live signals · rolling five seconds · ADC / g / deg/s</p>
+<button onclick="paused=!paused">Pause / Resume</button>
+<button onclick="history=[]">Reset</button>
+<div id="charts">
+</div>
+<table id="readout">
+</table>
+</section>
+<section id="train" hidden>
+<p>Teach idle first: relaxed, natural movement helps reject unintended gestures.</p>
+<form id="training">
+<label>Word to teach<input id="word" placeholder="hello" required pattern="[a-z0-9-]+">
+</label>
+<label>Action<select id="action-type">
+<option value="speak">Speak phrase</option>
+<option value="laptop">Laptop action</option>
+</select>
+</label>
+<label>Phrase<input id="phrase" placeholder="Hello there">
+</label>
+<label>Laptop action<select id="laptop">
+<option>scroll_down</option>
+<option>scroll_up</option>
+<option>ctrl+tab</option>
+<option>alt+f4</option>
+<option>space</option>
+</select>
+</label>
+<label>
+<input id="confirm-action" type="checkbox">Needs confirmation</label>
+<button>Start training</button>
+</form>
+<button onclick="api('/train/cancel')">Cancel capture</button>
+<button onclick="api('/train/discard')">Discard session</button>
+<button onclick="process()">Process & train</button>
+<p id="capture-summary"></p>
+<div id="segments">
+</div>
+<canvas id="mini" width="1000" height="130">
+</canvas>
+<article id="result">Your recordings stay on this computer.</article>
+</section>
+<section id="interpret" hidden>
+<button onclick="api('/interpret/start')">Start listening</button>
+<button onclick="api('/interpret/stop')">Stop</button>
+<h2 id="prediction">Listening…</h2>
+<div class="meter">
+<progress id="confidence" max="1" value="0">
+</progress>
+<i id="threshold">
+</i>
+</div>
+<div id="candidates">
+</div>
+<label>
+<input type="checkbox" id="speaker">Speak detections</label>
+<select id="speech-mode">
+<option value="speakers">Computer speakers</option>
+<option value="mic">Virtual microphone</option>
+</select>
+<button onclick="api('/speech/test')">Test speech</button>
+<div id="pending">
+</div>
+<button onclick="api('/actions/confirm')">Confirm action</button>
+<button onclick="api('/actions/cancel')">Cancel action</button>
+<div id="feed">
+</div>
+<p id="reason">
+</p>
+<div id="simulate">
+</div>
+</section>
+<article class="instrument">
+<svg id="hand" viewBox="0 0 260 230" role="img" aria-label="Live finger flex">
+<rect x="65" y="120" width="140" height="90" rx="38" fill="#262c36"/>
+</svg>
+<div>
+<span class="eyebrow">LIVE / HAND SIGNAL</span>
+<h2 id="phase">Ready when you are.</h2>
+<p id="rep">
+</p>
+<div id="values">
+</div>
+</div>
+</article>
+<article>
+<h2>Gesture library</h2>
+<div id="library">No gestures yet. Calibrate, then teach your first gesture.</div>
+</article>
+<output id="toast" role="status"></output>
+</main>
+<dialog id="settings">
+<form id="settings-form">
+<h2>Studio settings</h2>
+<label>Source<select id="source-setting">
+<option>fake</option>
+<option>serial</option>
+</select>
+</label>
+<label>Serial port<select id="port-setting">
+<option value="">Auto-detect</option>
+</select>
+</label>
+<label>User ID<input id="user-setting" required pattern="[a-z0-9-]+">
+</label>
+<label>Confidence threshold<input id="threshold-setting" type="range" min="0" max="1" step=".01">
+<output id="threshold-value">
+</output>
+</label>
+<label>Repetitions<input id="reps-setting" type="number" min="1" max="30">
+</label>
+<label>Speech output<select id="mode-setting">
+<option value="speakers">Speakers</option>
+<option value="mic">Virtual microphone</option>
+</select>
+</label>
+<label>Voice rate<input id="rate-setting" type="number" min="80" max="300">
+</label>
+<button>Save settings</button>
+<button type="button" onclick="$('settings').close()">Close</button>
+</form>
+</dialog>
+<script src="app.js">
+</script>
+</body>
+</html>
