@@ -180,6 +180,16 @@ Details and weekly targets: [`project-flow.md`](project-flow.md). Required deliv
 
 ## 8. Quick start
 
+Desktop web UI (initial implementation; see [UI status](src/aiana/ui/README.md)):
+
+```bash
+python -m pip install -r requirements.txt
+PYTHONPATH=src python -m aiana.ui --source fake --user user01
+```
+
+Inspired by the Lexicon Glove workflow (cited); our own implementation and design.
+
+
 Use Python 3.12 or newer. From the repository root on macOS:
 
 ```bash
