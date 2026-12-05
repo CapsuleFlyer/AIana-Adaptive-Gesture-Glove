@@ -32,3 +32,10 @@ jupyter
 # Report generation
 python-docx
 python-pptx
+
+# Local web UI
+fastapi
+uvicorn
+httpx
+
+websockets

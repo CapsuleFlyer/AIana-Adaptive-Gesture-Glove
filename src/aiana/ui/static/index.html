@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIana — Signal studio</title><link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside>
+<a class="wordmark" href="#home" onclick="page(0);return false" aria-label="AI ana"><span>AI</span>ana</a>
+<div class="eyebrow subtitle">SIGNAL STUDIO</div><nav aria-label="Main navigation"></nav>
+<button class="settings-button" aria-label="Settings" onclick="openSettings()">Settings <span>↗</span></button>
+<div id="connection" role="status">● Connecting…</div>
+</aside>
+<main>
+<header><span>PERSONAL GESTURE INSTRUMENT</span><span id="user"></span></header>
+<h1 id="title">Your hands. Your voice.</h1>
+<section id="home">
+<p class="intro">A space to teach movement, find your signal, and be heard.</p>
+<div class="home-grid">
+<article class="home-hand"><div class="eyebrow">YOUR SIGNAL, IN MOTION</div><div data-hand="home"></div><p id="home-signal">Waiting for the glove</p></article>
+<div><div class="mode-cards"><button class="mode-card" onclick="page(2)"><span>01 / Train new gesture</span><small>Give a movement meaning</small><b>↗</b></button><button class="mode-card" onclick="page(3)"><span>02 / Interpret</span><small>Turn your gestures into words</small><b>↗</b></button><button class="mode-card" onclick="page(1)"><span>03 / Monitor sensors</span><small>Explore all eleven channels</small><b>↗</b></button></div>
+<article><h2>Make it yours</h2><p id="calibration">Calibration establishes your comfortable range of motion.</p><button id="calibrate" class="primary" onclick="api('/calibrate')">Calibrate glove</button><p id="calibration-prompt" role="status" hidden></p></article></div>
+</div><article class="library-card"><h2>Gesture library <span class="library-count"></span></h2><div class="library"></div></article>
+</section>
+<section id="monitor" hidden>
+<div class="toolbar"><p>Five seconds of motion · live sensor signals</p><button id="pause" class="primary" onclick="togglePause()">Pause</button><button onclick="resetCharts()">Reset</button></div>
+<div class="monitor-grid"><div id="charts"></div><article class="readout-card"><div class="eyebrow">LIVE READOUT</div><h2>Every channel</h2><div id="readout"></div><p id="stream-stats" class="mono"></p></article></div>
+</section>
+<section id="train" hidden>
+<p class="intro">Teach idle first: relaxed, natural movement helps reject unintended gestures.</p>
+<div class="train-grid">
+<article class="form-card"><div class="eyebrow">A NEW MEANING</div><h2>Teach your glove</h2>
+<form id="training"><label for="word">Word to teach</label><input id="word" placeholder="hello" required pattern="[a-z0-9-]+" autocomplete="off"><small>Lowercase letters, numbers and hyphens.</small>
+<label>What it does</label><div class="segmented" role="group" aria-label="Gesture action"><button type="button" id="speak-choice" aria-pressed="true" onclick="setAction('speak')">Speak</button><button type="button" id="laptop-choice" aria-pressed="false" onclick="setAction('laptop')">Laptop</button></div>
+<div id="phrase-field" class="field"><label for="phrase">Phrase to speak</label><input id="phrase" placeholder="Hello there"></div>
+<div id="laptop-field" class="field" hidden><label id="laptop-label">Laptop action</label><div id="laptop" aria-labelledby="laptop-label"></div><button id="confirm-action" type="button" class="switch" role="switch" aria-checked="false"><span class="switch-track"></span>Require confirmation</button></div>
+<button id="start-training" class="primary">Start training (7 reps)</button></form>
+<p id="form-note" class="muted" hidden>Capture is in progress. Follow the countdown.</p></article>
+<article id="capture" hidden><div class="eyebrow">CAPTURE / TWO SECONDS PER REP</div><div class="capture-top"><div class="countdown-ring"><div id="phase" role="status">Ready</div></div><div data-hand="train"></div></div>
+<div class="capture-label"><span id="rep" class="mono"></span><span id="capture-summary"></span></div><div id="segments" aria-label="Recording repetitions"></div>
+<div class="mini-frame"><div class="eyebrow">FLEX / LIVE</div><canvas id="mini" aria-label="Live five-finger chart"></canvas></div>
+<div class="toolbar capture-controls"><button id="cancel-capture" onclick="api('/train/cancel')">Cancel</button><button id="redo" onclick="chooseRedo()">Redo a rep</button><button id="discard" class="destructive" onclick="discardSession()">Discard</button><button id="process" class="primary" onclick="process()">Process &amp; train</button></div><p id="redo-hint" hidden>Select a repetition below the countdown to record it again.</p></article>
+</div><article id="result" hidden></article><article class="library-card"><h2>Gesture library <span class="library-count"></span></h2><div class="library"></div></article>
+</section>
+<section id="interpret" hidden>
+<div class="interpret-grid"><article class="interpret-hand"><div class="eyebrow">LIVE / HAND SIGNAL</div><div data-hand="interpret"></div><p>Your movement, your voice.</p></article>
+<article class="recognition"><div class="toolbar"><button id="listen" class="primary" onclick="api('/interpret/start')">Start listening</button><button id="stop-listen" onclick="api('/interpret/stop')" hidden>Stop listening</button><span id="reason" class="status-chip">Ready</span></div><h2 id="prediction">Ready to listen</h2><div id="candidates"></div>
+<div id="confirmation" class="toolbar" hidden><span id="pending" class="pending-ring"></span><button class="primary" onclick="api('/actions/confirm')">Confirm</button><button onclick="api('/actions/cancel')">Cancel</button></div>
+<div class="speech-controls"><button id="speaker" class="switch speaker-switch" role="switch" aria-checked="true"><span aria-hidden="true">◖))</span> Speak detections <span class="switch-track"></span></button><div id="speech-mode" aria-label="Speech output"></div><button onclick="api('/speech/test')">Test speech</button></div>
+</article></div>
+<article id="simulation"><div class="eyebrow">SIMULATE HAND (FAKE GLOVE)</div><div id="simulate" class="chips"></div></article>
+<article class="history-card"><div class="toolbar"><h2>Recent detections</h2><span class="muted">Newest first · last 20</span></div><div id="feed"></div></article>
+</section>
+<output id="toast" role="status"></output>
+</main>
+<dialog id="settings"><form id="settings-form"><div class="toolbar"><h2>Studio settings</h2><button type="button" aria-label="Close settings" onclick="$('settings').close()">✕</button></div>
+<label>Source</label><div id="source-setting" aria-label="Source"></div><label>Serial port</label><div id="port-setting" aria-label="Serial port"></div>
+<label for="user-setting">User ID</label><input id="user-setting" required pattern="[a-z0-9-]+">
+<label for="threshold-setting">Confidence threshold <output id="threshold-value"></output></label><input id="threshold-setting" type="range" min="0" max="1" step=".01">
+<label for="reps-setting">Repetitions</label><input id="reps-setting" type="number" min="1" max="30">
+<label>Speech output</label><div id="mode-setting" aria-label="Speech output"></div><label for="rate-setting">Voice rate</label><input id="rate-setting" type="number" min="80" max="300"><button class="primary">Save settings</button></form></dialog>
+<script src="app.js"></script></body></html>
