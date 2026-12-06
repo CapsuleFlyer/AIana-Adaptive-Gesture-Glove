@@ -4,7 +4,7 @@
 // That pin should read about 2000-2100 (half of 4095). An unconnected pin reads noisy garbage.
 // Later, each flex sensor replaces the top 10k resistor of its divider.
 // Open Serial Monitor at 115200 baud (or Tools -> Serial Plotter).
-const int PINS[5] = {32, 33, 34, 35, 36};
+const int PINS[5] = {33, 32, 34, 35, 39};
 
 void setup() {
   Serial.begin(115200);

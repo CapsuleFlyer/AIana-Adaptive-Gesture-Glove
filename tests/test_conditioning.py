@@ -2,6 +2,7 @@
 import types
 
 import numpy as np
+import pytest
 
 from aiana.models import Normalizer
 from aiana.models.conditioning import FingerSmoother, despike, noise_floor
@@ -77,3 +78,77 @@ def test_engine_diagram_is_steady_through_glitches(tmp_path):
         engine._update_display(types.SimpleNamespace(values=v))
         shown.append(engine.display_flex.copy())
     assert np.abs(np.diff(np.array(shown)[30:], axis=0)).max() < 0.03
+
+
+# --- small-range, reversed-direction flex sensors (the real glove) -------------------------------
+def _held(level, n=100, noise=2.5, seed=0):
+    rng = np.random.default_rng(seed)
+    c = np.zeros((n, 11)) + 8000
+    c[:, :5] = level + rng.normal(0, noise, (n, 5))
+    return c
+
+
+def test_normalizer_accepts_a_forty_count_swing():
+    """The real glove moves only ~35-50 counts open->fist with 2-3 count noise: that is a clear signal."""
+    nz = Normalizer().fit(_held(2080, seed=1), _held(2040, seed=2))
+    assert ((nz.hi - nz.lo) > 30).all()
+
+
+def test_normalizer_still_rejects_a_dead_sensor():
+    open_hand, fist = _held(2080, seed=1), _held(2040, seed=2)
+    fist[:, 3] = open_hand[:, 3]                    # ring finger never changes
+    with pytest.raises(ValueError, match="Ring"):
+        Normalizer().fit(open_hand, fist)
+
+
+def test_normalizer_is_zero_for_open_and_one_for_fist_whichever_way_the_sensor_reads():
+    for open_level, fist_level in ((2080, 2040), (2040, 2080)):    # reads lower / higher when bent
+        nz = Normalizer().fit(_held(open_level, seed=1), _held(fist_level, seed=2))
+        assert nz.transform(_held(open_level, seed=3))[:, :5].mean() < 0.1
+        assert nz.transform(_held(fist_level, seed=4))[:, :5].mean() > 0.9
+
+
+def test_normalizer_pickled_before_invert_existed_still_transforms():
+    nz = Normalizer()
+    nz.lo, nz.hi = np.full(5, 1000.0), np.full(5, 2000.0)
+    del nz.__dict__["invert"]                        # an old pickle has no such attribute
+    assert nz.transform(np.full((5, 11), 1500.0))[0, 0] == 0.5
+
+
+def test_smoother_follows_a_small_range_finger_through_a_partial_bend():
+    s = FingerSmoother(sigma=np.full(5, 0.08))       # noisy because the finger's travel is small
+    # (uncapped, 2-3 sigma would be a 0.24 deadband and the finger could rest 0.24 from the truth)
+    for _ in range(40):
+        s.update(np.zeros(5))
+    for _ in range(60):
+        last = s.update(np.full(5, 0.5))
+    assert abs(last[0] - 0.5) <= s.deadband[0] + 0.01 and s.deadband[0] <= 0.12
+
+
+def test_calibrating_updates_the_diagram_immediately(tmp_path):
+    """A stale calibration (e.g. from the fake glove) is replaced and the hand follows at once."""
+    engine = GloveEngine(kind="fake", root=tmp_path, realtime=False)
+    stale = Normalizer()
+    stale.lo, stale.hi, stale.noise = np.full(5, 1000.0), np.full(5, 2600.0), np.full(5, 0.01)
+    engine.profile.normalizer = stale
+    for i in range(10):                              # glove currently held in a fist
+        engine.ring.append(types.SimpleNamespace(values=np.concatenate([_held(2040, 1)[0, :5], np.zeros(6)]), seq=i, t_ms=i * 20))
+    engine._update_display(engine.ring[-1])
+    before = engine.display_flex.copy()
+    version = engine.snapshot()["calibration_version"]
+    engine._apply_calibration(Normalizer().fit(_held(2080, seed=1), _held(2040, seed=2)))
+    snap = engine.snapshot()
+    assert snap["calibration_version"] == version + 1
+    assert before.max() < 0.7 and min(snap["flex"]) > 0.8   # stale range showed a half-closed hand; now a fist, with no new samples
+
+
+def test_real_recordings_calibrate_and_show_every_finger_moving():
+    """user01's own open/fist clips (flex travel 32-52 counts) must calibrate and span the full range."""
+    from pathlib import Path
+    folder = Path(__file__).resolve().parents[1] / "data/raw/user01"
+    if not (folder / "open_001.csv").exists():
+        pytest.skip("recordings not present")
+    load = lambda n: np.loadtxt(folder / n, delimiter=",", skiprows=1)[:, 1:]
+    nz = Normalizer().fit(load("open_001.csv"), load("fist_001.csv"))
+    assert nz.transform(load("open_001.csv"))[30:, :5].mean(0).max() < 0.15
+    assert nz.transform(load("fist_001.csv"))[30:, :5].mean(0).min() > 0.85

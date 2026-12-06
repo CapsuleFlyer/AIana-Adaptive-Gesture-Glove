@@ -9,6 +9,9 @@ import numpy as np
 from .conditioning import despike, noise_floor
 
 ACC_LSB_PER_G, GYR_LSB_PER_DPS = 8192.0, 65.5
+FINGERS = ("Thumb", "Index", "Middle", "Ring", "Pinky")
+MIN_SPAN_COUNTS = 10   # absolute floor on open->fist travel (ADC counts) before a sensor counts as "moved"
+MIN_SPAN_SIGMAS = 6    # ...and the travel must also be at least this many noise sigmas
 
 
 @dataclass
@@ -23,9 +26,12 @@ class Normalizer:
     """Raw window (T, 5 or 11) -> float32 (T, C) in 0..1.
     fit(open_hand, fist): two raw recordings (T, >=5) of the flat hand and a closed fist."""
 
+    invert = None   # class default so calibrations pickled before this field existed still load
+
     def __init__(self):
         self.lo = self.hi = None
         self.noise = None   # per-finger noise sigma in 0..1 units, used to size the diagram's deadband
+        self.invert = None  # per finger: True if the sensor reads LOWER when bent (so 0..1 is flipped)
 
     @staticmethod
     def _level(clip, towards_high):
@@ -44,17 +50,28 @@ class Normalizer:
         o = np.where(high, self._level(open_hand, True), self._level(open_hand, False))
         f = np.where(high, self._level(fist, False), self._level(fist, True))
         self.lo, self.hi = np.minimum(o, f), np.maximum(o, f)
-        if (self.hi - self.lo < 50).any():   # sensor barely moved: flag it instead of dividing by ~0
-            bad = [i + 1 for i in np.where(self.hi - self.lo < 50)[0]]
-            raise ValueError(f"Flex sensor(s) {bad} barely changed between open hand and fist: check wiring")
-        raw_open = np.clip((open_hand[:, :5] - self.lo) / (self.hi - self.lo), 0, 1)
-        self.noise = noise_floor(raw_open)
+        self.invert = np.asarray(high)   # open reads higher -> flip so that 0 = open hand, 1 = fist
+        span = self.hi - self.lo
+        # Judge "did the sensor move?" against the sensor's own noise, not a fixed count: this glove's
+        # fingers only travel ~30-60 counts open->fist, but steady noise is just 2-4 counts, so a
+        # 40-count swing is a clear signal. Only a span that is lost in the noise is a wiring fault.
+        sigma = np.maximum(noise_floor(open_hand[:, :5]), noise_floor(fist[:, :5]))
+        need = np.maximum(MIN_SPAN_COUNTS, MIN_SPAN_SIGMAS * sigma)
+        if (span < need).any():
+            bad = np.where(span < need)[0]
+            detail = ", ".join(f"{FINGERS[i]} ({span[i]:.0f} counts, needs {need[i]:.0f})" for i in bad)
+            raise ValueError(f"Flex sensor barely changed between open hand and fist: {detail}. "
+                             "Close your fist fully and check the wiring.")
+        self.noise = noise_floor(np.clip((open_hand[:, :5] - self.lo) / span, 0, 1))
         return self
 
     def transform(self, raw_window):
         w = np.asarray(raw_window, dtype=np.float32)
         flex = despike(w[:, :5])   # one-sample glitches are 15-20 counts, a third of a finger's range
-        out = [np.clip((flex - self.lo) / (self.hi - self.lo), 0, 1)]
+        scaled = np.clip((flex - self.lo) / (self.hi - self.lo), 0, 1)
+        if self.invert is not None:
+            scaled = np.where(self.invert, 1 - scaled, scaled)
+        out = [scaled]
         if w.shape[1] >= 11:
             out.append(np.clip((w[:, 5:8] / ACC_LSB_PER_G + 4) / 8, 0, 1))
             out.append(np.clip((w[:, 8:11] / GYR_LSB_PER_DPS + 500) / 1000, 0, 1))

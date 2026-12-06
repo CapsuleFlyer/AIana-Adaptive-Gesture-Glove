@@ -16,23 +16,23 @@ Board: ESP32 WROOM-32 **38-pin** dev board (CP2102 USB-serial, Type-C).
 
 In code, `Wire.begin(25, 26);` takes (SDA, SCL). The ESP32's default I2C pins are GPIO 21/22, but the breadboard layout leaves the 21/22 header unreachable, so we moved I2C to 25/26.
 
-Status: wired, **not yet verified**. It counts as verified when the scanner prints `Found device at 0x68` and nothing else (see [`bringup-log.md`](bringup-log.md)).
+Status: wired and streaming. The 6 Dec recordings give a gravity magnitude of 1.001 g (0.993 to 1.008 g across clips) at the +-4 g setting, so the module and its scaling work (see [`bringup-log.md`](bringup-log.md)).
 
 ## Flex sensors (analog)
 
 Each sensor sits in a voltage divider with a 10k resistor.
 
-| Finger | GPIO | Silkscreen |
-|---|---|---|
-| Thumb | 32 | G32 |
-| Index | 33 | G33 |
-| Middle | 34 | G34 |
-| Ring | 35 | G35 |
-| Pinky | 36 | SP (also called VP) |
+| Finger | GPIO | Silkscreen | Serial channel |
+|---|---|---|---|
+| Thumb | 33 | G33 | flex1 |
+| Index | 32 | G32 | flex2 |
+| Middle | 34 | G34 | flex3 |
+| Ring | 35 | G35 | flex4 |
+| Pinky | 39 | SN (also called VN) | flex5 |
 
 All five are ADC1 pins, which keep working when Wi-Fi or Bluetooth is on. GPIO 34 to 39 are input-only, which is fine for reading a sensor.
 
-Status: not wired yet. `SIMULATE_FLEX = true` in `glove_esp32.ino` until they are.
+Status: wired and streaming. `SIMULATE_FLEX = false` in `glove_esp32.ino`; the 6 Dec recordings show all five channels moving. The pin order follows `FLEX_PINS` in the firmware.
 
 ## Pins to avoid
 

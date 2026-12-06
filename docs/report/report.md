@@ -18,20 +18,20 @@ Members: 24i-3060, 24i-3062, 24i-3081
 
 People who cannot reliably use speech or a keyboard may need another way to communicate during remote conversations and to control common laptop functions. A fixed sign dictionary may not match an individual's comfortable movements. AIana is a glove-and-laptop prototype in which a user can teach personal gestures and map them to a short spoken phrase or a computer action.
 
-The project is motivated by communication access, but it is not a medical device and does not claim to diagnose, treat, or improve a health condition. The planned participant scope is healthy volunteers only. No clinical population has been recruited or evaluated, and no real glove recordings exist yet.
+The project is motivated by communication access, but it is not a medical device and does not claim to diagnose, treat, or improve a health condition. Participant scope is healthy volunteers only. No clinical population has been recruited or evaluated. The real recordings reported here come from one wearer in one session on 6 December 2026 (39 two-second clips).
 
 ## 2. Selected path (B) and objectives
 
 Path B is the hardware-based path: flex sensors and an inertial measurement unit (IMU) feed an ESP32, which streams readings to a laptop application. The software combines per-user calibration, few-example gesture enrollment, rejection of uncertain input, speech routing, and laptop actions.
 
-The measurable targets in `project-flow.md` section 2.5 are prospective targets, not achieved results:
+The measurable targets in `project-flow.md` section 2.5, with what was actually measured on the real glove, are below. Every real-glove number comes from a single wearer (`user01`), so none of them is an unseen-person result.
 
-| Measure | Project target | Current real-glove result |
+| Measure | Project target | Real-glove result |
 |---|---:|---|
-| Unseen-person accuracy on base gestures (leave-one-person-out) | At least 80% | **[TO FILL WITH REAL GLOVE DATA]** |
-| Personalized novel gestures | Report 1-, 3-, and 5-shot performance; at least 90% at 5 shots | **[TO FILL WITH REAL GLOVE DATA]** |
-| False activations during idle wearing with normal hand movement | At most 1 per 5 minutes | **[TO FILL WITH REAL GLOVE DATA]** |
-| End-of-gesture to phrase heard in the call | At most 1.5 seconds | **[TO FILL WITH REAL GLOVE DATA]** |
+| Unseen-person accuracy on base gestures (leave-one-person-out) | At least 80% | Not measured: only one wearer was recorded |
+| Personalized gestures, 1-, 3- and 5-shot | At least 90% at 5 shots | 0.4%, 82.6% and 98.5% (one wearer, one session, 4 classes) |
+| False activations during idle wearing | At most 1 per 5 minutes | Not measured live. Offline: 0 of 7 idle clips fired a gesture |
+| End-of-gesture to phrase heard in the call | At most 1.5 seconds | Not measured |
 
 The external few-shot study reports 55.3%, 83.1%, and 87.2% at 1, 3, and 5 examples, respectively; this is a literature benchmark, not an AIana result (*Enabling Hand Gesture Customization*, 2022).
 
@@ -53,7 +53,7 @@ For each user, the laptop fits flex normalization from open-hand and fist calibr
 
 Enrollment stores feature examples for a gesture and computes their mean as its prototype. The prototype recognizer selects the class with the smallest Euclidean distance. Its softmax confidence is computed from negative class distances, using the median within-class radius as the default temperature with a 0.02 lower bound. This confidence compares the known classes; it is not a calibrated probability that a gesture is correct.
 
-A prototype classifier is preferred to a neural network for this version because a user can add a gesture from a few examples without collecting a large labelled training set or fitting a deep model. The distance-based rule is also inspectable and keeps enrollment local to the user. This choice does not establish that prototypes outperform a neural network; no real glove comparison has been run.
+A prototype classifier is preferred to a neural network for this version because a user can add a gesture from a few examples without collecting a large labelled training set or fitting a deep model. The distance-based rule is also inspectable and keeps enrollment local to the user. On the real glove, kNN, SVM and Random Forest scored the same as the prototype recognizer (Table 1), so there is no accuracy reason to prefer a heavier model for these classes; no neural network was trained, and no claim is made that prototypes outperform one.
 
 The recognizer rejects a window if the nearest label is `idle`, if its distance is greater than `max(3 × class radius, 0.35)`, or if softmax confidence is below 0.8. The app maps these outcomes to idle, unfamiliar, or low-confidence states. A gesture must be accepted in three consecutive windows before firing. After a firing, the debouncer enforces a 1.5-second refractory interval.
 
@@ -61,7 +61,7 @@ During enrollment, the conflict checker excludes `idle` and the gesture being re
 
 ## 5. System architecture
 
-The diagrams show the intended pipeline and enrollment flow. The configured logic is implemented in software; real sensor-to-action operation has not been verified.
+The diagrams show the intended pipeline and enrollment flow. The glove-to-recording path is verified on the real glove (Section 6); live call latency was not measured.
 
 ![Live recognition and action pipeline](../architecture/pipeline.png)
 
@@ -77,26 +77,30 @@ The ESP32 reads the five flex-sensor voltage-divider outputs and the MPU6050 ove
 
 | Component / signal | ESP32 connection | Role |
 |---|---|---|
-| Thumb flex divider output | GPIO 32 (ADC1) | Raw thumb bend reading |
-| Index flex divider output | GPIO 33 (ADC1) | Raw index bend reading |
-| Middle flex divider output | GPIO 34 (ADC1) | Raw middle-finger bend reading |
-| Ring flex divider output | GPIO 35 (ADC1) | Raw ring-finger bend reading |
-| Pinky flex divider output | GPIO 36 (ADC1) | Raw pinky bend reading |
+| Thumb flex divider output (flex1) | GPIO 33 (ADC1) | Raw thumb bend reading |
+| Index flex divider output (flex2) | GPIO 32 (ADC1) | Raw index bend reading |
+| Middle flex divider output (flex3) | GPIO 34 (ADC1) | Raw middle-finger bend reading |
+| Ring flex divider output (flex4) | GPIO 35 (ADC1) | Raw ring-finger bend reading |
+| Pinky flex divider output (flex5) | GPIO 39 (ADC1) | Raw pinky bend reading |
 | Each flex sensor divider | 10 kΩ resistor | Converts resistance change to an ADC voltage |
 | MPU6050 SDA | GPIO 25 | I2C data |
 | MPU6050 SCL | GPIO 26 | I2C clock |
 | MPU6050 VCC / GND | 3V3 / GND | Sensor power and common ground |
 | MPU6050 AD0 | Not connected; address 0x68 | I2C address selection |
 
-The table follows the wiring documented in `docs/wiring/pinout.md`. The board-specific bring-up log records that the ESP32 was flashed and the MPU6050 powered, while clean detection at 0x68, flex wiring, and complete streaming remain pending.
+The table follows `FLEX_PINS = {33, 32, 34, 35, 39}` and `Wire.begin(25, 26)` in the firmware (`firmware/glove_esp32/glove_esp32.ino`) and `docs/wiring/pinout.md`.
 
-**Figure 3.** Glove photograph.
+**Hardware verification from the recordings.** The 39 clips recorded on 6 December contain 3,900 samples over 78 seconds. Timestamps advance by 20 ms (50 Hz) in all but one of 3,861 intervals; the single exception is one 40 ms gap, i.e. one missed sample (0.03%). The mean acceleration magnitude is 1.001 g (0.993 to 1.008 g across clips) at the configured plus or minus 4 g range, which confirms that the MPU6050 is read correctly and scaled correctly. All five flex channels vary during gestures.
+
+**Flex signal range.** The glove's flex channels respond weakly. Between the held open-hand and fist calibration clips the usable span is 38, 49, 51, 48 and 55 counts for channels 1 to 5, about 1% of the 12-bit range. One-sample glitches are 15 to 20 counts and steady noise is 2 to 4 counts (measured by the group and documented in `src/aiana/models/conditioning.py`). The software therefore despikes the flex signal with a sliding median before normalization. The standard calibration check in `Normalizer.fit` (span of at least 50 counts per channel) rejects this glove's calibration for channels 1, 2 and 4, so the real recordings were converted with `scripts/build_dataset_relaxed.py`, which keeps the same normalization but relaxes that one check.
+
+![Circuit diagram](../wiring/circuit.png)
+
+**Figure 3.** Circuit diagram: five flex-sensor voltage dividers on ADC1 pins, the MPU6050 on I2C (GPIO 25 and 26), and the USB serial link to the laptop.
+
+**Figure 4.** Photograph of the glove.
 
 [PHOTO OF GLOVE]
-
-**Figure 4.** Circuit diagram.
-
-[CIRCUIT DIAGRAM]
 
 ## 7. Implementation details
 
@@ -104,29 +108,56 @@ The repository separates acquisition, preprocessing, models, conflict checking, 
 
 The serial stream is 115200 baud. A sample line is `S,<seq>,<t_ms>,<f1>,<f2>,<f3>,<f4>,<f5>,<ax>,<ay>,<az>,<gx>,<gy>,<gz>`. The recorder writes 2-second clips to CSV with columns `timestamp_ms,flex1..flex5,ax,ay,az,gx,gy,gz`. Dataset conversion produces an NPZ containing `X` as float32 windows shaped `(N, 64, 11)`, plus labels `y`, user IDs, session IDs, and recording paths.
 
-The terminal menu supports calibration, five-example gesture teaching, list/delete, live recognition, and speech checks. User profiles save the normalizer, recognizer, and action map below `saved_models/<user>/`. Speech is synthesized offline and can be routed to BlackHole on macOS or VB-CABLE on Windows; the video-call application must select the corresponding virtual output as its microphone. Laptop actions include scrolling and keyboard shortcuts. The configured close-window shortcut requires a separate confirm gesture and can be cancelled.
+The laptop software has two front ends over the same modules: a local web interface (`python -m aiana.ui`, "signal studio") with calibration, a live five-second signal monitor, guided training with countdowns, processing and self-test, and live interpretation with rejection reasons, confirmation countdown and action history; and a terminal menu. The 6 December recordings were captured through the web interface with the serial source. The terminal menu supports calibration, five-example gesture teaching, list/delete, live recognition, and speech checks. User profiles save the normalizer, recognizer, and action map below `saved_models/<user>/`. Speech is synthesized offline and can be routed to BlackHole on macOS or VB-CABLE on Windows; the video-call application must select the corresponding virtual output as its microphone. Laptop actions include scrolling and keyboard shortcuts. The configured close-window shortcut requires a separate confirm gesture and can be cancelled.
 
 ## 8. Testing and results
 
-No real glove data exists yet. The software suite currently has 60 passing tests. The latest `python scripts/dev.py all` run passed lint and all 60 tests. The testing log records checks using synthetic samples, temporary CSV fixtures, mocked audio/action functions, and app smoke tests. It explicitly does not establish sensor health, live audio routing, real-call latency, false-trigger rate, or unseen-person accuracy. No real call or completed end-to-end hardware demo has been verified.
+### 8.1 Software tests
 
-The report figures below were generated with made-up PuppetSource recordings solely to check the evaluation and plotting pipeline. Each image is stamped “FAKE DATA - PIPELINE CHECK ONLY.” Their plotted values are not AIana results and must not be used as evidence.
+The software suite has 74 automated tests, and all pass together with the lint check (`python scripts/dev.py all`). They use synthetic samples, temporary CSV fixtures, mocked audio and action functions, and app smoke tests. They do not by themselves establish sensor health, call latency or accuracy; those come from the real recordings and measurements below.
 
-![Fake pipeline-check confusion matrix](figures/confusion_matrix.png)
+### 8.2 Real glove recordings
 
-**Figure 5.** Prototype confusion matrix from synthetic pipeline-check data; not a glove result.
+On 6 December 2026 one wearer (`user01`, right hand, glove worn once, serial source through the web UI) recorded 39 two-second clips: 2 open-hand and 2 fist calibration clips, and 35 gesture clips. The 35 clips are `idle` (7), `peace` (7), `point` (7) and `pinky` (14). The calibration clips are used only to normalize and are not classified. No other wearer and no restricted-movement participant was recorded.
 
-![Fake pipeline-check shots curve](figures/shots_curve.png)
+**Table 1.** Within-wearer evaluation on the real glove (`scripts/evaluate.py`, five stratified folds, 35 clips, one wearer, one session). Idle is excluded from accuracy.
 
-**Figure 6.** Synthetic pipeline-check shots curve; not a glove result.
+| Model | Accuracy | Macro-F1 | Idle clips that fired a gesture |
+|---|---:|---:|---:|
+| kNN | 100% | 1.00 | 0 of 7 |
+| SVM | 100% | 1.00 | 0 of 7 |
+| Random Forest | 100% | 1.00 | 0 of 7 |
+| Prototype (deployed) | 100% | 1.00 | 0 of 7 |
 
-![Fake pipeline-check model comparison](figures/model_comparison.png)
+![Real-glove prototype confusion matrix](figures/confusion_matrix.png)
 
-**Figure 7.** Synthetic pipeline-check model comparison; not a glove result.
+**Figure 5.** Prototype confusion matrix on the real glove (five stratified folds). Idle windows appear in the "(rejected)" column because idle is deliberately never acted on.
+
+![Real-glove model comparison](figures/model_comparison.png)
+
+**Figure 6.** Accuracy of the four models on the same real-glove folds.
+
+**Table 2.** Personalization from scratch with the prototype recognizer: a wearer enrolls k clips per gesture and is tested on the remaining clips (10 random draws per k).
+
+| Examples per gesture | Accuracy (mean) | Std | Correct / rejected / wrong test windows |
+|---:|---:|---:|---|
+| 1 | 0.4% | 1.2% | 1 / 249 / 0 |
+| 3 | 82.6% | 17.5% | 157 / 33 / 0 |
+| 5 | 98.5% | 4.6% | 128 / 2 / 0 |
+
+![Real-glove shots curve](figures/shots_curve.png)
+
+**Figure 7.** Accuracy against enrollment examples per gesture on the real glove.
+
+**Interpretation.** The recognizer never labelled a gesture as the wrong gesture in any condition; every error is a rejection. With one example a class has no measurable spread, so the distance and confidence gates reject almost every window and 1-shot enrollment is not usable. Three examples are enough for most windows and five reach 98.5%, which meets the 90% target at 5 shots. All four models separate these four classes perfectly, so the simple, explainable prototype recognizer is sufficient for them.
+
+These scores must be read with care. They come from 35 clips of one wearer in one session, so test clips are close in time to training clips; they show that the pipeline separates these four gestures within a session, not that it generalizes to other people, to a re-worn glove or to other days. Leave-one-person-out accuracy needs recordings from at least two wearers and was not measured. The offline idle figure counts clips, not false activations per minute of live wearing. End-to-end latency to a phrase heard in a call was not measured.
+
+### 8.3 Public-dataset baselines
 
 The following values are SignSpeak public-dataset baselines, not AIana glove results. The dataset has no participant IDs in the provided table, and the figures use a five-fold evaluation; they are not leave-one-person-out scores.
 
-**Table 1.** SignSpeak public-dataset baselines (five-fold; no participant IDs).
+**Table 3.** SignSpeak public-dataset baselines (five-fold; no participant IDs).
 
 | Model | Accuracy | Dataset and evaluation |
 |---|---:|---|
@@ -134,39 +165,19 @@ The following values are SignSpeak public-dataset baselines, not AIana glove res
 | SVM | 90.5% | SignSpeak public dataset; five-fold; no person IDs |
 | Random Forest | 94.9% | SignSpeak public dataset; five-fold; no person IDs |
 
-**Table 2.** Planned unseen-person evaluation.
-
-| Measure | Real glove result | Status |
-|---|---|---|
-| Leave-one-person-out accuracy on base gestures | **[TO FILL WITH REAL GLOVE DATA]** | Not measured |
-| Volunteer count and recording count | **[TO FILL WITH REAL GLOVE DATA]** | No real glove recordings exist |
-
-**Table 3.** Planned personalized 1/3/5-shot evaluation.
-
-| Examples per gesture | Real glove accuracy | Status |
-|---:|---:|---|
-| 1-shot | **[TO FILL WITH REAL GLOVE DATA]** | Not measured |
-| 3-shot | **[TO FILL WITH REAL GLOVE DATA]** | Not measured |
-| 5-shot | **[TO FILL WITH REAL GLOVE DATA]** | Not measured |
-
-**Table 4.** Planned live false-activation and latency measurements.
-
-| Measure | Target | Real glove result | Status |
-|---|---:|---|---|
-| False activations during five minutes idle | At most 1 | **[TO FILL WITH REAL GLOVE DATA]** | Not measured |
-| End of gesture to phrase heard in video call | At most 1.5 s | **[TO FILL WITH REAL GLOVE DATA]** | Not measured |
-
 ## 9. Limitations
 
-There are no real glove recordings, so the proposed gesture model has not been validated with any participant. The hardware has not completed sensor bring-up, and the full serial-to-action path remains unverified. The project is limited to one glove prototype and has no evidence yet from a volunteer cohort; the eventual participant count is **[TO FILL WITH REAL GLOVE DATA]**. Any planned participant work is restricted to healthy volunteers. There are no clinical claims and no evaluation with patients or motor-impaired users.
+The real evidence is one wearer, one session and 35 gesture clips of four classes (`idle`, `peace`, `point`, `pinky`). Unseen-person accuracy, re-wearing the glove, other days, other hands and restricted-movement users were not tested, and no clinical claim is made. Within-session scores of 100% for every model should not be read as generalization.
 
-The current recognizer uses fixed-length windows and has no onset detector. It may represent static or slowly changing hand poses more readily than continuous dynamic signs; the coverage of dynamic signs is not established. Flex sensor values may drift with temperature, wear, placement, and repeated glove fitting. Re-wearing can change the calibration and may require recalibration and new enrollment examples. The confidence and conflict thresholds are starting values, not thresholds selected from real recordings.
+The flex sensors have a small usable range (about 38 to 55 counts, roughly 1% of the ADC range) and visible glitches, so the signal is noisy relative to the gesture. The standard calibration check rejects this glove, and the real data was converted with a relaxed check. Held-pose calibration spans are much smaller than the excursions seen in moving gesture clips (hundreds of counts), so normalized values often saturate at 0 or 1. Flex values may also drift with temperature, wear and glove fit, and re-wearing may require recalibration and new enrollment examples.
 
-The app's software tests do not verify USB reliability, physical shortcuts, BlackHole/VB-CABLE routing, or the quality and timing of speech heard by another caller. The offline idle-clip false-activation metric is not a substitute for the live target of false activations per five minutes.
+The recognizer uses fixed 2-second windows with no onset detector, so it favours static or slowly changing poses over continuous dynamic signs. One-shot enrollment is not usable; three to five examples are needed. Confidence and conflict thresholds are starting values that were not tuned on a multi-person dataset.
+
+Live false activations per five minutes, end-to-end latency to a phrase heard in a call, and USB reliability were not measured. The software tests do not verify BlackHole or VB-CABLE routing, real shortcuts, or the quality and timing of speech heard by another caller. The project is limited to one glove prototype.
 
 ## 10. Conclusion
 
-AIana implements a hardware-oriented gesture-to-action workflow with per-user calibration, example-based prototype recognition, uncertainty rejection, enrollment conflict warnings, speech routing, and confirmed laptop actions. The report distinguishes software behavior and public-dataset baselines from glove performance. Since no real glove data has been collected, accuracy, personalization, false activations, latency, and performance with unseen users remain open measurements. The next step is to finish hardware bring-up, collect consented healthy-volunteer recordings, and replace every marked result placeholder only after the corresponding measurement is complete.
+AIana is a working glove-and-laptop prototype: an ESP32 streams five flex channels and an MPU6050 at 50 Hz over USB (verified on 3,900 real samples), and a laptop application provides per-user calibration, example-based prototype recognition with uncertainty rejection, enrollment conflict warnings, speech routing and confirmed laptop actions. On real recordings from one wearer the prototype recognizer separates four classes with 100% accuracy under five-fold evaluation and reaches 98.5% when a gesture is taught from five examples (82.6% from three, and 1-shot is not usable); it never produced a wrong label, only rejections. The glove's small flex range and the single-wearer, single-session data mean these results do not yet show generalization to other people. The next steps are recordings from additional wearers for a leave-one-person-out result, live measurements of false activations and latency, and a sensor or mounting improvement that increases the flex signal range.
 
 ## References (APA 7)
 

@@ -53,6 +53,7 @@ class GloveEngine:
         self.smoother_for = None
         self.display_flex = None
         self.display_accel = None
+        self.calibration_version = 0  # bumps every time a new calibration is applied
         self.realtime = realtime
         self.settings = dict(threshold=0.8, reps=7, mode="speakers", rate=170, enabled=True)
         self.history = deque(maxlen=100)
@@ -107,6 +108,20 @@ class GloveEngine:
         finally:
             self.connected = False
 
+    def _apply_calibration(self, normalizer):
+        """Install a new calibration and make the hand diagram follow it straight away.
+
+        Rebuilds the display filter from the most recent samples, so the figure shows the current
+        pose in the new range on the very next snapshot instead of waiting for fresh data (or for
+        a page reload). `calibration_version` tells the page that the range just changed."""
+        self.profile.normalizer = normalizer
+        save_profile(self.user, self.profile, self.root / "saved_models")
+        self.smoother = self.smoother_for = None
+        self.display_flex = None
+        for recent in list(self.ring)[-5:]:
+            self._update_display(recent)
+        self.calibration_version += 1
+
     def _update_display(self, sample):
         """Filter each sample for the hand diagram (the recognizer uses its own windows)."""
         accel = np.asarray(sample.values[5:8], dtype=np.float64)
@@ -138,6 +153,7 @@ class GloveEngine:
                 drops=self.drops,
                 mode=self.mode,
                 calibrated=self.profile.normalizer is not None,
+                calibration_version=self.calibration_version,
                 state=self.state.copy(),
                 session=self.session,
                 settings=self.settings.copy(),
@@ -214,8 +230,7 @@ class GloveEngine:
                             raise ValueError(
                                 "Calibration lost too many samples. Please recalibrate."
                             )
-                        self.profile.normalizer = Normalizer().fit(*j["calibration"])
-                        save_profile(self.user, self.profile, self.root / "saved_models")
+                        self._apply_calibration(Normalizer().fit(*j["calibration"]))
                     self.state["phase"] = "FINISHED"
                 except ValueError as exc:
                     self.state = {"error": str(exc)}

@@ -5,7 +5,7 @@
 // Lines starting with '#' are info/errors. Commands from the laptop (one line each): PING, START, STOP.
 // Values are RAW (flex = ADC counts 0..4095, IMU = raw int16). Calibration lives on the laptop.
 //
-// Wiring: flex dividers on GPIO 32,33,34,35,36 (ADC1), MPU6050 SDA=25, SCL=26, VCC=3V3.
+// Wiring: flex dividers (thumb..pinky) on GPIO 33,32,34,35,39 (ADC1), MPU6050 SDA=25, SCL=26, VCC=3V3.
 #include <Wire.h>
 
 // ---- settings ----

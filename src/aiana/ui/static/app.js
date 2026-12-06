@@ -12,7 +12,8 @@ let actionType = 'speak',
     gestures = [],
     processing = false,
     redoMode = false;
-let toastTimer, lastSessionKey = '',
+let toastTimer, lastCalibration = null,
+    lastSessionKey = '',
     lastHistoryKey = '',
     lastWord = '',
     lastError = '';
@@ -666,7 +667,15 @@ function connect() {
         }
         state.raw.forEach((value, i) => readingValues[i].textContent = (value / (i < 5 ? 1 : i < 8 ? 8192 : 65.5)).toFixed(i < 5 ? 0 : 2));
         $('stream-stats').textContent = `${state.rate} Hz · ${state.drops} dropped samples`;
-        if (state.state.error && state.state.error !== lastError) {
+        if (lastCalibration !== null && state.calibration_version !== lastCalibration) {
+            // A new calibration was just applied: jump the hand to the new range instead of easing
+            // from the old one, so the figure visibly updates the moment calibration finishes.
+            (state.flex || [0, 0, 0, 0, 0]).forEach((value, i) => flexDisplay[i] = value);
+            showToast('Calibration saved. The hand now follows your new range.');
+        }
+        lastCalibration = state.calibration_version;
+        if (!state.state.error) lastError = '';
+        else if (state.state.error !== lastError) {
             lastError = state.state.error;
             showToast(lastError);
         }

@@ -8,10 +8,14 @@ What we tested on the real hardware, in order, and what happened. Add an entry w
 |---|---|
 | ESP32 board powers, is detected (CP2102 driver) and flashes from the Arduino IDE | Done (Nov 23) |
 | MPU6050 powered (power LED on) | Done (Nov 23) |
-| MPU6050 found by the I2C scanner at `0x68` | **Pending**: header pins need soldering |
-| `glove_esp32.ino` streams IMU data (accel near 0, 0, +-8192 when flat) | Pending |
-| Flex sensors wired, `02_adc_test` run | Pending |
-| `scripts/reader.py` sees 50 Hz with no dropped samples | Pending |
+| MPU6050 streaming (accel magnitude 1.001 g at +-4 g) | Done (Dec 6, from recordings) |
+| `glove_esp32.ino` streams IMU + flex at 50 Hz | Done (Dec 6: 3,900 samples, 1 missed sample) |
+| Flex sensors wired and varying | Done (Dec 6), but usable span is only ~38-55 counts open to fist |
+| `scripts/reader.py` rate check | Superseded by the Dec 6 recordings |
+
+## Dec 6, 2026
+
+Recorded 39 two-second clips through the web UI with the serial source (user01). Timestamps are 20 ms apart except one 40 ms gap; mean acceleration magnitude 1.001 g (0.993 to 1.008). Flex pins in the firmware are GPIO 33, 32, 34, 35, 39. Open to fist moves each flex channel only about 38-55 counts, so `Normalizer.fit` rejects the calibration (span < 50); see `scripts/build_dataset_relaxed.py`.
 
 ## Nov 23, 2026
 

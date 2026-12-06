@@ -41,10 +41,12 @@ class FingerSmoother:
     slew      hard cap on change per frame
     """
 
-    def __init__(self, channels=5, sigma=None, deadband_sigmas=3.0, min_deadband=0.04,
-                 attack=0.35, release=0.12, max_step=0.08):
+    def __init__(self, channels=5, sigma=None, deadband_sigmas=2.0, min_deadband=0.03,
+                 max_deadband=0.12, attack=0.35, release=0.12, max_step=0.08):
         sigma = np.zeros(channels) if sigma is None else np.asarray(sigma, float)
-        self.deadband = np.maximum(deadband_sigmas * sigma, min_deadband)
+        # The deadband is capped: a finger with a small travel (e.g. 40 counts) has a large noise
+        # sigma in 0..1 units, and an uncapped band would swallow most of its real movement.
+        self.deadband = np.clip(deadband_sigmas * sigma, min_deadband, max_deadband)
         self.attack, self.release, self.max_step = attack, release, max_step
         self.hist = deque(maxlen=5)
         self.out = None
