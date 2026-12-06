@@ -162,7 +162,11 @@ def build_report(source=SOURCE, output=OUTPUT):
                 raise FileNotFoundError(f"Report image is missing: {image_path}")
             paragraph = document.add_paragraph()
             paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            paragraph.add_run().add_picture(str(image_path), width=Inches(6.3))
+            from PIL import Image  # cap the height so tall photos fit on one page
+            with Image.open(image_path) as picture:
+                aspect = picture.width / picture.height
+            width = Inches(min(6.3, 4.6 * aspect))
+            paragraph.add_run().add_picture(str(image_path), width=width)
             index += 1
             continue
         if stripped.startswith("- "):

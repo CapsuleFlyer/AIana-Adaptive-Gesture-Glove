@@ -98,9 +98,9 @@ The table follows `FLEX_PINS = {33, 32, 34, 35, 39}` and `Wire.begin(25, 26)` in
 
 **Figure 3.** Circuit diagram: five flex-sensor voltage dividers on ADC1 pins, the MPU6050 on I2C (GPIO 25 and 26), and the USB serial link to the laptop.
 
-**Figure 4.** Photograph of the glove.
+![The AIana glove](figures/glove_photo.jpg)
 
-[PHOTO OF GLOVE]
+**Figure 4.** The AIana glove: a flex sensor taped along each finger, the ESP32 on a perfboard on the back of the hand with the MPU6050 mounted above it, and a USB-C cable to the laptop.
 
 ## 7. Implementation details
 
@@ -153,7 +153,21 @@ On 6 December 2026 one wearer (`user01`, right hand, glove worn once, serial sou
 
 These scores must be read with care. They come from 35 clips of one wearer in one session, so test clips are close in time to training clips; they show that the pipeline separates these four gestures within a session, not that it generalizes to other people, to a re-worn glove or to other days. Leave-one-person-out accuracy needs recordings from at least two wearers and was not measured. The offline idle figure counts clips, not false activations per minute of live wearing. End-to-end latency to a phrase heard in a call was not measured.
 
-### 8.3 Public-dataset baselines
+### 8.3 Live operation on the glove
+
+The web interface was run live on the glove on 6 December 2026. The Monitor screen shows the five flex channels, the accelerometer and the gyroscope streaming, with the status "Glove connected, 50 Hz, 0 drops". The Interpret screen classifies the live stream, shows the confidence of the top three classes against the rejection threshold, and logs each detection with the action taken. The log in Figure 9 shows detections of `peace`, `pinky`, `hello` and `point` between 21:29:09 and 21:29:35, with confidences of 88% to 100%, spoken phrases ("spoke peace", "spoke hello", "spoke point") and a laptop shortcut (`pinky` triggered ctrl+tab). Between gestures the screen shows "Listening..." with `idle` at 98.5%.
+
+![Live monitor of the glove signals](figures/live_monitor.png)
+
+**Figure 8.** Monitor screen on the real glove: flex, accelerometer and gyroscope channels at 50 Hz with 0 dropped samples.
+
+![Live interpretation of a gesture](figures/live_interpret_point.png)
+
+**Figure 9.** Interpret screen on the real glove: `point` recognized at 94.2% (threshold marker shown), with the recent-detections log of spoken phrases and a ctrl+tab action. Speech was routed to the computer speakers in this run.
+
+These screens show the full path from the glove through recognition to speech and a laptop action working live. They are qualitative evidence and not a measurement: the log does not show whether each detection was the intended gesture, and false activations per minute and latency were not measured. Speech into a video call through a virtual microphone is not shown here.
+
+### 8.4 Public-dataset baselines
 
 The following values are SignSpeak public-dataset baselines, not AIana glove results. The dataset has no participant IDs in the provided table, and the figures use a five-fold evaluation; they are not leave-one-person-out scores.
 
@@ -173,11 +187,11 @@ The flex sensors have a small usable range (about 38 to 55 counts, roughly 1% of
 
 The recognizer uses fixed 2-second windows with no onset detector, so it favours static or slowly changing poses over continuous dynamic signs. One-shot enrollment is not usable; three to five examples are needed. Confidence and conflict thresholds are starting values that were not tuned on a multi-person dataset.
 
-Live false activations per five minutes, end-to-end latency to a phrase heard in a call, and USB reliability were not measured. The software tests do not verify BlackHole or VB-CABLE routing, real shortcuts, or the quality and timing of speech heard by another caller. The project is limited to one glove prototype.
+Live recognition was shown qualitatively (Section 8.3), but live false activations per five minutes, end-to-end latency to a phrase heard in a call, and USB reliability were not measured. The software tests do not verify BlackHole or VB-CABLE routing, real shortcuts, or the quality and timing of speech heard by another caller. The project is limited to one glove prototype.
 
 ## 10. Conclusion
 
-AIana is a working glove-and-laptop prototype: an ESP32 streams five flex channels and an MPU6050 at 50 Hz over USB (verified on 3,900 real samples), and a laptop application provides per-user calibration, example-based prototype recognition with uncertainty rejection, enrollment conflict warnings, speech routing and confirmed laptop actions. On real recordings from one wearer the prototype recognizer separates four classes with 100% accuracy under five-fold evaluation and reaches 98.5% when a gesture is taught from five examples (82.6% from three, and 1-shot is not usable); it never produced a wrong label, only rejections. The glove's small flex range and the single-wearer, single-session data mean these results do not yet show generalization to other people. The next steps are recordings from additional wearers for a leave-one-person-out result, live measurements of false activations and latency, and a sensor or mounting improvement that increases the flex signal range.
+AIana is a working glove-and-laptop prototype: an ESP32 streams five flex channels and an MPU6050 at 50 Hz over USB (verified on 3,900 real samples), and a laptop application, shown running live on the glove, provides per-user calibration, example-based prototype recognition with uncertainty rejection, enrollment conflict warnings, speech routing and confirmed laptop actions. On real recordings from one wearer the prototype recognizer separates four classes with 100% accuracy under five-fold evaluation and reaches 98.5% when a gesture is taught from five examples (82.6% from three, and 1-shot is not usable); it never produced a wrong label, only rejections. The glove's small flex range and the single-wearer, single-session data mean these results do not yet show generalization to other people. The next steps are recordings from additional wearers for a leave-one-person-out result, live measurements of false activations and latency, and a sensor or mounting improvement that increases the flex signal range.
 
 ## References (APA 7)
 
