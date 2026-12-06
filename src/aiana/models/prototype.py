@@ -16,7 +16,8 @@ class PrototypeRecognizer(Recognizer):
     Save/load are inherited from Recognizer and preserve examples and settings.
     """
 
-    def __init__(self, threshold=0.8, temperature=None, method="prototype", k=3, conflict_threshold=0.5):
+    def __init__(self, threshold=0.8, temperature=None, method="prototype", k=3, conflict_threshold=0.5,
+                 scaled=True):
         if not np.isfinite(threshold) or not 0 <= threshold <= 1:
             raise ValueError("threshold must be between 0 and 1")
         if temperature is not None and (not np.isfinite(temperature) or temperature <= 0):
@@ -26,6 +27,10 @@ class PrototypeRecognizer(Recognizer):
         if not isinstance(k, int) or isinstance(k, bool) or k < 1:
             raise ValueError("k must be a positive integer")
         self.conflict_threshold = conflict_threshold
+        # scaled=True: distances are measured in units of each feature's own repeat-to-repeat spread,
+        # so noisy features (and noisy gestures) stop swamping the stable ones. Old pickles lack the
+        # attribute and keep the original behaviour (see _is_scaled).
+        self.scaled = scaled
         self.threshold = threshold
         self.temperature = temperature
         self.method = method
@@ -33,6 +38,10 @@ class PrototypeRecognizer(Recognizer):
         self.examples = {}
         self.prototypes = {}
         self.radii = {}
+
+    # Scaled units; with ~100 features a typical repeat sits near 10. This floor only matters when the
+    # training repeats were almost identical (e.g. synthetic data), where tiny wobbles would look foreign.
+    MIN_SCALED_RADIUS = 3.0
 
     def enroll(self, name, windows):
         """Store feature vectors and recompute this gesture's centre and spread."""
@@ -68,13 +77,16 @@ class PrototypeRecognizer(Recognizer):
             raise ValueError("Window channels must match enrolled windows")
 
         names = list(self.examples)
+        scale, radii = self._spread() if self._is_scaled() else (None, self.radii)
+        norm = (lambda v: np.linalg.norm(v / scale, axis=-1)) if scale is not None else (
+            lambda v: np.linalg.norm(v, axis=-1))
         distances = []
         for name in names:
             if self.method == "knn":
-                nearby = np.linalg.norm(self.examples[name] - feature, axis=1)
+                nearby = norm(self.examples[name] - feature)
                 distance = np.sort(nearby)[:self.k].mean()
             else:
-                distance = np.linalg.norm(self.prototypes[name] - feature)
+                distance = norm(self.prototypes[name] - feature)
             distances.append(float(distance))
         distances = np.asarray(distances)
         best = int(distances.argmin())
@@ -82,23 +94,52 @@ class PrototypeRecognizer(Recognizer):
 
         # Typical within-class spread sets the softmax scale. The floor handles
         # one-example classes, whose radius is zero. Subtraction avoids underflow.
+        # In scaled mode the median radius is much smaller and the scale tighter (x0.25), because
+        # a few noisy gestures (e.g. a drifting fist) otherwise make every match look uncertain.
+        typical = float(np.median(list(radii.values())))
         temperature = self.temperature
         if temperature is None:
-            temperature = max(float(np.median(list(self.radii.values()))), 0.02)
+            temperature = max(0.25 * typical, 0.05) if scale is not None else max(typical, 0.02)
         scores = np.exp(-(distances - distances[best]) / temperature)
-        confidence = float(scores[best] / scores.sum())
+        scores /= scores.sum()
+        confidence = float(scores[best])
+        order = np.argsort(-scores)[:3]
+        candidates = [dict(name=names[i], probability=float(scores[i])) for i in order]
 
         # Softmax only compares known classes: even a distant stranger can score
         # highly, so we also require it to be near the winning class.
+        if scale is not None:
+            far = distance > 3 * max(radii[name], 0.25 * typical, self.MIN_SCALED_RADIUS)
+        else:
+            far = distance > max(3 * self.radii[name], 0.35)
         if name == "idle":
             reason = "idle"
-        elif distance > max(3 * self.radii[name], 0.35):
+        elif far:
             reason = "unfamiliar"
         elif confidence < self.threshold:
             reason = "low_confidence"
         else:
             reason = "accepted"
-        return dict(best_gesture=name, distance=distance, confidence=confidence, reason=reason)
+        return dict(best_gesture=name, distance=distance, confidence=confidence, reason=reason,
+                    candidates=candidates)
+
+    def _is_scaled(self):
+        return getattr(self, "scaled", False)
+
+    def _spread(self):
+        """(per-feature scale, per-class radius in scaled units); scale is None with too few repeats.
+
+        The scale is the pooled repeat-to-repeat spread of each feature, floored so a feature that
+        happened to be perfectly still in training cannot dominate every distance."""
+        sets = [e for e in self.examples.values() if len(e) > 1]
+        if sum(len(e) - 1 for e in sets) < 2:
+            return None, dict(self.radii)
+        within = np.concatenate([e - e.mean(axis=0) for e in sets])
+        spread = np.sqrt((within ** 2).mean(axis=0))
+        scale = np.maximum(spread, max(0.5 * float(np.median(spread)), 0.02))
+        radii = {n: float(np.linalg.norm((e - e.mean(axis=0)) / scale, axis=1).mean())
+                 for n, e in self.examples.items()}
+        return scale, radii
 
     def predict(self, window):
         result = self.explain(window)

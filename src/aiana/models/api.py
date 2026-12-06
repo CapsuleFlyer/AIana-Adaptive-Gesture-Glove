@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .conditioning import despike, noise_floor
+
 ACC_LSB_PER_G, GYR_LSB_PER_DPS = 8192.0, 65.5
 
 
@@ -23,18 +25,36 @@ class Normalizer:
 
     def __init__(self):
         self.lo = self.hi = None
+        self.noise = None   # per-finger noise sigma in 0..1 units, used to size the diagram's deadband
+
+    @staticmethod
+    def _level(clip, towards_high):
+        """Held level of one clip per channel: the mean of the half of samples nearest the extreme.
+
+        A 2 s recording starts while the hand is still moving into position, so a plain mean
+        under-states the range. Using the extreme half recovers the held pose."""
+        x = np.sort(despike(np.asarray(clip)[:, :5]), axis=0)
+        half = max(1, len(x) // 2)
+        return x[-half:].mean(0) if towards_high else x[:half].mean(0)
 
     def fit(self, open_hand, fist):
-        a, b = np.asarray(open_hand)[:, :5].mean(0), np.asarray(fist)[:, :5].mean(0)
-        self.lo, self.hi = np.minimum(a, b), np.maximum(a, b)
+        open_hand, fist = np.asarray(open_hand), np.asarray(fist)
+        a, b = open_hand[:, :5].mean(0), fist[:, :5].mean(0)
+        high = a > b   # per channel: True if the open hand reads higher than the fist
+        o = np.where(high, self._level(open_hand, True), self._level(open_hand, False))
+        f = np.where(high, self._level(fist, False), self._level(fist, True))
+        self.lo, self.hi = np.minimum(o, f), np.maximum(o, f)
         if (self.hi - self.lo < 50).any():   # sensor barely moved: flag it instead of dividing by ~0
             bad = [i + 1 for i in np.where(self.hi - self.lo < 50)[0]]
             raise ValueError(f"Flex sensor(s) {bad} barely changed between open hand and fist: check wiring")
+        raw_open = np.clip((open_hand[:, :5] - self.lo) / (self.hi - self.lo), 0, 1)
+        self.noise = noise_floor(raw_open)
         return self
 
     def transform(self, raw_window):
         w = np.asarray(raw_window, dtype=np.float32)
-        out = [np.clip((w[:, :5] - self.lo) / (self.hi - self.lo), 0, 1)]
+        flex = despike(w[:, :5])   # one-sample glitches are 15-20 counts, a third of a finger's range
+        out = [np.clip((flex - self.lo) / (self.hi - self.lo), 0, 1)]
         if w.shape[1] >= 11:
             out.append(np.clip((w[:, 5:8] / ACC_LSB_PER_G + 4) / 8, 0, 1))
             out.append(np.clip((w[:, 8:11] / GYR_LSB_PER_DPS + 500) / 1000, 0, 1))

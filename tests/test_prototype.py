@@ -78,7 +78,7 @@ def test_ambiguous_gestures_are_rejected():
 
 
 def test_reenrollment_updates_prototype_radius_and_default_temperature():
-    model = PrototypeRecognizer(threshold=0)
+    model = PrototypeRecognizer(threshold=0, scaled=False)   # legacy, unscaled distances
     model.enroll("first", [window(0.4)])
     model.enroll("first", [window(0.6)])
     model.enroll("second", [window(0.7), window(0.9)])
@@ -111,3 +111,44 @@ def test_empty_model_and_invalid_windows():
         model.enroll("other", [window(0.5, channels=5)])
     with pytest.raises(ValueError):
         model.predict(window(0.5, channels=5))
+
+
+def noisy_window(rng, level, noise=0.03):
+    """A held pose with sensor noise, like a real glove."""
+    w = np.clip(level + rng.normal(0, noise, (64, 11)), 0, 1).astype(np.float32)
+    return w
+
+
+def test_scaled_mode_accepts_a_clean_match_even_when_another_gesture_is_noisy():
+    # Regression guard: a noisy gesture must not make a clean match of a quiet gesture look uncertain.
+    # (On real glove data the old global temperature did cause that; see the evaluation script.)
+    rng = np.random.default_rng(0)
+    model = PrototypeRecognizer()
+    model.enroll("calm", [noisy_window(rng, 0.2, 0.005) for _ in range(6)])
+    model.enroll("noisy", [noisy_window(rng, 0.8, 0.25) for _ in range(6)])
+    model.enroll("other", [noisy_window(rng, 0.5, 0.005) for _ in range(6)])
+    results = [model.explain(noisy_window(rng, 0.2, 0.005)) for _ in range(10)]
+    assert all(r["best_gesture"] == "calm" for r in results)
+    assert sum(r["reason"] == "accepted" for r in results) >= 9
+
+
+def test_scaled_mode_does_not_guess_between_close_gestures():
+    rng = np.random.default_rng(1)
+    model = PrototypeRecognizer()
+    model.enroll("a", [noisy_window(rng, 0.50, 0.03) for _ in range(6)])
+    model.enroll("b", [noisy_window(rng, 0.52, 0.03) for _ in range(6)])
+    results = [model.explain(noisy_window(rng, 0.51, 0.03)) for _ in range(20)]
+    assert sum(r["reason"] == "accepted" for r in results) <= 4   # a halfway window must mostly be rejected
+
+
+def test_explain_reports_candidates_and_old_pickles_stay_legacy(tmp_path):
+    rng = np.random.default_rng(2)
+    model = PrototypeRecognizer()
+    for name, level in (("a", 0.2), ("b", 0.8)):
+        model.enroll(name, [noisy_window(rng, level) for _ in range(4)])
+    result = model.explain(noisy_window(rng, 0.2))
+    assert result["candidates"][0]["name"] == "a"
+    assert sum(c["probability"] for c in result["candidates"]) <= 1.0 + 1e-9
+    del model.__dict__["scaled"]   # what a model pickled before this feature looks like
+    assert not model._is_scaled()
+    model.explain(noisy_window(rng, 0.2))

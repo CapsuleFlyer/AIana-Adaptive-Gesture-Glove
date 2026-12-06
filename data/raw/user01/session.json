@@ -1,0 +1,11 @@
+{
+  "user_id": "user01",
+  "session_id": "8035290ada4245ae9acf3c7f215081cb",
+  "date": "2026-12-06",
+  "hand": "right",
+  "condition": "normal",
+  "refit": false,
+  "fw_version": 1,
+  "rate_hz": 50,
+  "notes": "UI source: serial"
+}

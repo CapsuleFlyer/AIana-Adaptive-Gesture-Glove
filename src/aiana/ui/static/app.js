@@ -429,7 +429,7 @@ function drawHands() {
             hand.joints[i].setAttribute('cx', x1);
             hand.joints[i].setAttribute('cy', y1);
         });
-        const raw = state.raw || Array(11).fill(0);
+        const raw = state.accel ? [0, 0, 0, 0, 0, ...state.accel] : state.raw || Array(11).fill(0);
         hand.tilt.setAttribute('cx', 140 + Math.max(-32, Math.min(32, Math.atan2(raw[5], raw[7] || 8192) * 38)));
         hand.tilt.setAttribute('cy', 259 + Math.max(-7, Math.min(7, raw[6] / 8192 * 10)));
     });

@@ -23,6 +23,7 @@ from aiana.acquisition.windowing import Windower, resample_window
 from aiana.app.profile import load_profile, save_profile, valid_name
 from aiana.app.runtime import Debouncer
 from aiana.models.api import Normalizer
+from aiana.models.conditioning import FingerSmoother
 from aiana.models import PrototypeRecognizer
 
 HEADER = "timestamp_ms,flex1,flex2,flex3,flex4,flex5,ax,ay,az,gx,gy,gz"
@@ -48,6 +49,10 @@ class GloveEngine:
         self.drops = 0
         self.last = None
         self.thread = None
+        self.smoother = None          # filters the diagram's finger values; rebuilt when calibration changes
+        self.smoother_for = None
+        self.display_flex = None
+        self.display_accel = None
         self.realtime = realtime
         self.settings = dict(threshold=0.8, reps=7, mode="speakers", rate=170, enabled=True)
         self.history = deque(maxlen=100)
@@ -80,6 +85,7 @@ class GloveEngine:
                         self.drops += max(0, sample.seq - self.last - 1)
                     self.last = sample.seq
                     self.ring.append(sample)
+                    self._update_display(sample)
                     self._capture(sample)
                     window = self.window.push(sample)
                     if self.mode == "interpret" and window is not None:
@@ -87,22 +93,7 @@ class GloveEngine:
                         self.state = self.profile.recognizer.explain(w)
                         name, _ = self.profile.recognizer.predict(w)
                         self.state["detection"] = self.debounce.update(name)
-                        feature = window_features(w)
-                        model = self.profile.recognizer
-                        names = list(model.prototypes)
-                        if names:
-                            distances = np.array(
-                                [np.linalg.norm(feature - model.prototypes[n]) for n in names]
-                            )
-                            temperature = model.temperature or max(
-                                float(np.median(list(model.radii.values()))), 0.02
-                            )
-                            scores = np.exp(-(distances - distances.min()) / temperature)
-                            scores /= scores.sum()
-                            self.state["candidates"] = sorted(
-                                [dict(name=n, probability=float(v)) for n, v in zip(names, scores)],
-                                key=lambda x: -x["probability"],
-                            )[:3]
+                        self.state["candidates"] = self.state.pop("candidates", [])
                         if self.state["detection"]:
                             self.pool.submit(
                                 self.dispatch, self.state["detection"], self.state["confidence"]
@@ -116,14 +107,22 @@ class GloveEngine:
         finally:
             self.connected = False
 
+    def _update_display(self, sample):
+        """Filter each sample for the hand diagram (the recognizer uses its own windows)."""
+        accel = np.asarray(sample.values[5:8], dtype=np.float64)
+        self.display_accel = accel if self.display_accel is None else self.display_accel + 0.15 * (accel - self.display_accel)
+        nz = self.profile.normalizer
+        if nz is None:
+            self.display_flex = None
+            return
+        if self.smoother is None or self.smoother_for is not nz:
+            self.smoother, self.smoother_for = FingerSmoother(sigma=getattr(nz, "noise", None)), nz
+        self.display_flex = self.smoother.update(nz.transform(np.asarray(sample.values)[None, :])[0, :5])
+
     def snapshot(self):
         with self.lock:
             raw = self.ring[-1].values.tolist() if self.ring else [0] * 11
-            flex = (
-                self.profile.normalizer.transform([raw])[0, :5].tolist()
-                if self.profile.normalizer
-                else None
-            )
+            flex = self.display_flex.tolist() if self.display_flex is not None else None
             rate = 0
             if len(self.ring) > 1:
                 elapsed = self.ring[-1].t_ms - self.ring[0].t_ms
@@ -133,6 +132,7 @@ class GloveEngine:
                 source=self.kind,
                 connected=self.connected,
                 raw=raw,
+                accel=self.display_accel.tolist() if self.display_accel is not None else raw[5:8],
                 flex=flex,
                 rate=rate,
                 drops=self.drops,
@@ -421,6 +421,7 @@ class GloveEngine:
             self.kind = kind
             self.stop = threading.Event()
             self.ring.clear()
+            self.smoother = self.display_flex = self.display_accel = None
             self.window.reset()
             self.last = None
             self.drops = 0
@@ -438,6 +439,7 @@ class GloveEngine:
             self.results = {}
             self._load_preferences()
             self.session = None
+            self.smoother = self.display_flex = self.display_accel = None
             self.history.clear()
             self.mode = "idle"
             self.debounce = Debouncer()
