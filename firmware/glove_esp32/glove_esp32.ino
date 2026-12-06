@@ -9,9 +9,9 @@
 #include <Wire.h>
 
 // ---- settings ----
-const bool SIMULATE_FLEX = true;   // true = flex sensors not connected yet, send constant 2048
 const bool STREAM_ON_BOOT = true;  // true = stream right away (easy for Serial Monitor testing)
-const int FLEX_PINS[5] = {32, 33, 34, 35, 36};
+const bool SIMULATE_FLEX = false;
+const int FLEX_PINS[5] = {33, 32, 34, 35, 39};
 const uint8_t MPU_ADDR = 0x68;
 const uint32_t PERIOD_US = 20000;  // 50 Hz
 
